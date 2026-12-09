@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,6 +28,8 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Random;
+
+import java.util.HashSet;
 
 public class Paralysis extends FlavourBuff {
 
@@ -59,6 +61,7 @@ public class Paralysis extends FlavourBuff {
 			if (Dungeon.level.heroFOV[target.pos]) {
 				target.sprite.showStatus(CharSprite.NEUTRAL, Messages.get(this, "out"));
 			}
+			resist.processJustResisted();
 			detach();
 		}
 	}
@@ -86,52 +89,67 @@ public class Paralysis extends FlavourBuff {
 		else if (target.paralysed <= 1) target.sprite.remove(CharSprite.State.PARALYSED);
 	}
 
-	@Override
-	public String heroMessage() {
-		return Messages.get(this, "heromsg");
-	}
-
-	@Override
-	public String toString() {
-		return Messages.get(this, "name");
-	}
-
-	@Override
-	public String desc() {
-		return Messages.get(this, "desc", dispTurns());
-	}
-
-	
 	public static class ParalysisResist extends Buff {
 		
 		{
 			type = buffType.POSITIVE;
 		}
-		
+
+		@Override
+		public int actPriority() {
+			if (target != null){
+				//always acts after its target
+				// mainly to ensure 1 action of immunity after para resist
+				return target.actPriority()+1;
+			} else{
+				return actPriority;
+			}
+		}
+
 		private int damage;
+		private boolean justResisted;
 		
 		@Override
 		public boolean act() {
+			justResisted = false;
 			if (target.buff(Paralysis.class) == null) {
 				damage -= Math.ceil(damage / 10f);
-				if (damage >= 0) detach();
+				if (damage <= 0) detach();
 			}
 			spend(TICK);
 			return true;
 		}
-		
+
+		public void processJustResisted(){
+			justResisted = true;
+			//always acts right after target's next action
+			spend(target.cooldown() - cooldown());
+		}
+
+		@Override
+		public HashSet<Class> immunities() {
+			HashSet<Class> result = new HashSet<>();
+			if (justResisted) {
+				result.add(Paralysis.class);
+			}
+			return result;
+		}
+
 		private static final String DAMAGE = "damage";
+		private static final String JUST_RESISTED = "just_resisted";
 		
 		@Override
 		public void storeInBundle(Bundle bundle) {
 			super.storeInBundle(bundle);
-			damage = bundle.getInt(DAMAGE);
+			bundle.put( DAMAGE, damage );
+			bundle.put( JUST_RESISTED, justResisted );
 		}
 		
 		@Override
 		public void restoreFromBundle(Bundle bundle) {
 			super.restoreFromBundle(bundle);
-			bundle.put( DAMAGE, damage );
+			damage = bundle.getInt(DAMAGE);
+			justResisted = bundle.getBoolean(JUST_RESISTED);
 		}
 	}
 }

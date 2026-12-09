@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,10 +31,14 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Thief;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.ElmoParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
+import com.shatteredpixel.shatteredpixeldungeon.items.armor.glyphs.Brimstone;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.TimekeepersHourglass;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.ChargrilledMeat;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.FrozenCarpaccio;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.MysteryMeat;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
+import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
@@ -45,17 +49,19 @@ import com.watabou.utils.Random;
 
 import java.util.ArrayList;
 
-public class Burning extends Buff implements Hero.Doom {
+public class Burning extends Buff implements Hero.Doom, Buff.DOTbuff {
 	
 	private static final float DURATION = 8f;
 	
 	private float left;
-	
-	//for tracking burning of hero items
-	private int burnIncrement = 0;
+	private boolean acted = false; //whether the debuff has done any damage at all yet
+	private int burnIncrement = 0; //for tracking burning of hero items
+	private int nextHit = 0; //we pre-caulcate the incoming hit for a bit more accuracy in totalIncomingDMG()
 	
 	private static final String LEFT	= "left";
+	private static final String ACTED	= "acted";
 	private static final String BURN	= "burnIncrement";
+	private static final String NEXT_DMG= "next_dmg";
 
 	{
 		type = buffType.NEGATIVE;
@@ -66,14 +72,18 @@ public class Burning extends Buff implements Hero.Doom {
 	public void storeInBundle( Bundle bundle ) {
 		super.storeInBundle( bundle );
 		bundle.put( LEFT, left );
+		bundle.put( ACTED, acted );
 		bundle.put( BURN, burnIncrement );
+		bundle.put( NEXT_DMG, nextHit );
 	}
 	
 	@Override
 	public void restoreFromBundle( Bundle bundle ) {
 		super.restoreFromBundle(bundle);
 		left = bundle.getFloat( LEFT );
+		acted = bundle.getBoolean( ACTED );
 		burnIncrement = bundle.getInt( BURN );
+		nextHit = bundle.getInt( NEXT_DMG );
 	}
 
 	@Override
@@ -85,13 +95,22 @@ public class Burning extends Buff implements Hero.Doom {
 
 	@Override
 	public boolean act() {
-		
-		if (target.isAlive() && !target.isImmune(getClass())) {
-			
-			int damage = Random.NormalIntRange( 1, 3 + Dungeon.depth/4 );
+
+		if (acted && Dungeon.level.water[target.pos] && !target.flying){
+			detach();
+		} else if (target.isAlive() && !target.isImmune(getClass())) {
+
+			acted = true;
+			if (nextHit == 0){
+				nextHit = Random.NormalIntRange( 1, 3 + Dungeon.scalingDepth()/4 );
+			}
+			int damage = nextHit;
+			nextHit = Random.NormalIntRange( 1, 3 + Dungeon.scalingDepth()/4 );
 			Buff.detach( target, Chill.class);
 
-			if (target instanceof Hero) {
+			if (target instanceof Hero
+					&& target.buff(TimekeepersHourglass.timeStasis.class) == null
+					&& target.buff(TimeStasis.class) == null) {
 				
 				Hero hero = (Hero)target;
 
@@ -99,20 +118,23 @@ public class Burning extends Buff implements Hero.Doom {
 				burnIncrement++;
 
 				//at 4+ turns, there is a (turns-3)/3 chance an item burns
-				if (Random.Int(3) < (burnIncrement - 3)){
+				//...except in the vault level, as the player can't access the scroll holder there
+				if (Random.Int(3) < (burnIncrement - 3) && !(Dungeon.level instanceof VaultLevel)){
 					burnIncrement = 0;
 
 					ArrayList<Item> burnable = new ArrayList<>();
 					//does not reach inside of containers
-					for (Item i : hero.belongings.backpack.items){
-						if (!i.unique && (i instanceof Scroll || i instanceof MysteryMeat || i instanceof FrozenCarpaccio)){
-							burnable.add(i);
+					if (!hero.belongings.lostInventory()) {
+						for (Item i : hero.belongings.backpack.items) {
+							if (!i.unique && (i instanceof Scroll || i instanceof MysteryMeat || i instanceof FrozenCarpaccio)) {
+								burnable.add(i);
+							}
 						}
 					}
 
 					if (!burnable.isEmpty()){
 						Item toBurn = Random.element(burnable).detach(hero.belongings.backpack);
-						GLog.w( Messages.get(this, "burnsup", Messages.capitalize(toBurn.toString())) );
+						GLog.w( Messages.capitalize(Messages.get(this, "burnsup", toBurn.title())) );
 						if (toBurn instanceof MysteryMeat || toBurn instanceof FrozenCarpaccio){
 							ChargrilledMeat steak = new ChargrilledMeat();
 							if (!steak.collect( hero.belongings.backpack )) {
@@ -158,8 +180,15 @@ public class Burning extends Buff implements Hero.Doom {
 			
 			detach();
 		}
+		target.needsIncomingDOTUpdate = true;
 		
 		return true;
+	}
+
+	@Override
+	public void detach() {
+		target.needsIncomingDOTUpdate = true;
+		super.detach();
 	}
 	
 	public void reignite( Char ch ) {
@@ -167,7 +196,31 @@ public class Burning extends Buff implements Hero.Doom {
 	}
 	
 	public void reignite( Char ch, float duration ) {
-		left = duration;
+		if (ch.isImmune(Burning.class)){
+			if (ch.glyphLevel(Brimstone.class) >= 0){
+				//generate avg of 1 shield per turn per 50% boost, to a max of 4x boost
+				float shieldChance = 2*(Armor.Glyph.genericProcChanceMultiplier(ch) - 1f);
+				int shieldCap = Math.round(shieldChance*4f);
+				int shieldGain = (int)shieldChance;
+				if (Random.Float() < shieldChance%1) shieldGain++;
+				if (shieldCap > 0 && shieldGain > 0){
+					Barrier barrier = Buff.affect(ch, Barrier.class);
+					if (barrier.shielding() < shieldCap){
+						barrier.incShield(Math.min(shieldGain, shieldCap - barrier.shielding()));
+					}
+				}
+			}
+		}
+		if (left < duration) {
+			left = duration;
+			ch.needsIncomingDOTUpdate = true;
+		}
+		acted = false;
+	}
+
+	public void extend( float duration ) {
+		left += duration;
+		if (target != null) target.needsIncomingDOTUpdate = true;
 	}
 	
 	@Override
@@ -181,19 +234,14 @@ public class Burning extends Buff implements Hero.Doom {
 	}
 
 	@Override
+	public String iconTextDisplay() {
+		return Integer.toString((int)left);
+	}
+
+	@Override
 	public void fx(boolean on) {
 		if (on) target.sprite.add(CharSprite.State.BURNING);
 		else target.sprite.remove(CharSprite.State.BURNING);
-	}
-
-	@Override
-	public String heroMessage() {
-		return Messages.get(this, "heromsg");
-	}
-
-	@Override
-	public String toString() {
-		return Messages.get(this, "name");
 	}
 
 	@Override
@@ -206,7 +254,16 @@ public class Burning extends Buff implements Hero.Doom {
 		
 		Badges.validateDeathFromFire();
 		
-		Dungeon.fail( getClass() );
+		Dungeon.fail( this );
 		GLog.n( Messages.get(this, "ondeath") );
+	}
+
+	@Override
+	public int totalIncomingDMG() {
+		if (nextHit == 0){
+			nextHit = Random.NormalIntRange( 1, 3 + Dungeon.scalingDepth()/4 );
+		}
+		float avgDmg = 2 + Dungeon.scalingDepth()/8f;
+		return (int)Math.round(nextHit + Math.ceil(left-1)*avgDmg);
 	}
 }

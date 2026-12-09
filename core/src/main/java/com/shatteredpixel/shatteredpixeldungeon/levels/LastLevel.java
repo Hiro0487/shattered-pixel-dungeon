@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,16 +28,18 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
+import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTileSheet;
 import com.watabou.noosa.Group;
 import com.watabou.noosa.Tilemap;
-import com.watabou.utils.Bundle;
+import com.watabou.noosa.audio.Music;
 import com.watabou.utils.PathFinder;
 import com.watabou.utils.Random;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 
 public class LastLevel extends Level {
@@ -47,6 +49,15 @@ public class LastLevel extends Level {
 		color2 = 0xa68521;
 
 		viewDistance = Math.min(4, viewDistance);
+	}
+
+	@Override
+	public void playLevelMusic() {
+		if (Statistics.amuletObtained) {
+			Music.INSTANCE.end();
+		} else {
+			Music.INSTANCE.play(Assets.Music.THEME_FINALE, true);
+		}
 	}
 
 	@Override
@@ -60,20 +71,22 @@ public class LastLevel extends Level {
 	}
 
 	@Override
-	public void create() {
-		super.create();
+	public void buildFlagMaps() {
+		super.buildFlagMaps();
 		for (int i=0; i < length(); i++) {
-			int flags = Terrain.flags[map[i]];
-			if ((flags & Terrain.PIT) != 0){
+			//chasms and tiles below the entrance are always wall
+			if (pit[i] || i > (height-ROOM_TOP+2)*width){
 				passable[i] = avoid[i] = false;
 				solid[i] = true;
 			}
 		}
+	}
+
+	@Override
+	public void cleanWalls() {
+		super.cleanWalls();
 		for (int i = (height-ROOM_TOP+2)*width; i < length; i++){
-			passable[i] = avoid[i] = false;
-			solid[i] = true;
-		}
-		for (int i = (height-ROOM_TOP+1)*width; i < length; i++){
+			//tiles in lower area are always either seen already or not discoverable
 			if (i % width < 4 || i % width > 12 || i >= (length-width)){
 				discoverable[i] = false;
 			} else {
@@ -82,11 +95,33 @@ public class LastLevel extends Level {
 		}
 	}
 
+	@Override
+	public void updateCellFlags(int cell) {
+		super.updateCellFlags(cell);
+		//chasms and tiles below the entrance are always wall
+		if (pit[cell] || cell > (height-ROOM_TOP+2)*width){
+			passable[cell] = avoid[cell] = false;
+			solid[cell] = true;
+		}
+		//lower tiles also aren't discoverable or always visited
+		if (cell > (height-ROOM_TOP+1)*width){
+			if (cell % width < 4 || cell % width > 12 || cell >= (length-width)){
+				discoverable[cell] = false;
+			} else {
+				visited[cell] = true;
+			}
+		}
+
+	}
+
 	private static final int ROOM_TOP = 10;
+	private static final int WIDTH = 16;
+	private static final int MID = WIDTH/2;
+	public static int AMULET_POS = 12*WIDTH + MID;
 
 	@Override
 	protected boolean build() {
-		
+
 		setSize(16, 64);
 		Arrays.fill( map, Terrain.CHASM );
 
@@ -97,14 +132,17 @@ public class LastLevel extends Level {
 		Painter.fill( this, MID - 2, height - 3, 5, 1, Terrain.EMPTY);
 		Painter.fill( this, MID - 3, height - 2, 7, 1, Terrain.EMPTY);
 
-		entrance = (height-ROOM_TOP) * width() + MID;
+		int entrance = (height-ROOM_TOP) * width() + MID;
 		Painter.fill(this, 0, height - ROOM_TOP, width, 2, Terrain.WALL);
 		map[entrance] = Terrain.ENTRANCE;
 		map[entrance+width] = Terrain.ENTRANCE;
+		LevelTransition entry = new LevelTransition(this, entrance, LevelTransition.Type.REGULAR_ENTRANCE);
+		entry.left--;
+		entry.right++;
+		entry.bottom += 2;
+		transitions.add(entry);
 		Painter.fill(this, 0, height - ROOM_TOP + 2, width, 8, Terrain.EMPTY);
 		Painter.fill(this, MID-1, height - ROOM_TOP + 2, 3, 1, Terrain.ENTRANCE);
-
-		exit = 12*(width()) + MID;
 
 		for (int i=0; i < length(); i++) {
 			if (map[i] == Terrain.EMPTY && Random.Int( 5 ) == 0) {
@@ -132,12 +170,12 @@ public class LastLevel extends Level {
 
 		return true;
 	}
-	
+
 	@Override
 	public Mob createMob() {
 		return null;
 	}
-	
+
 	@Override
 	protected void createMobs() {
 	}
@@ -148,18 +186,26 @@ public class LastLevel extends Level {
 
 	@Override
 	protected void createItems() {
-		drop( new Amulet(), exit );
+		drop( new Amulet(), AMULET_POS );
 	}
 
 	@Override
 	public int randomRespawnCell( Char ch ) {
-		int cell;
-		do {
-			cell = entrance + PathFinder.NEIGHBOURS8[Random.Int(8)];
-		} while (!passable[cell]
-				|| (Char.hasProp(ch, Char.Property.LARGE) && !openSpace[cell])
-				|| Actor.findChar(cell) != null);
-		return cell;
+		ArrayList<Integer> candidates = new ArrayList<>();
+		for (int i : PathFinder.NEIGHBOURS8){
+			int cell = entrance() + i;
+			if (passable[cell]
+					&& Actor.findChar(cell) == null
+					&& (!Char.hasProp(ch, Char.Property.LARGE) || openSpace[cell])){
+				candidates.add(cell);
+			}
+		}
+
+		if (candidates.isEmpty()){
+			return -1;
+		} else {
+			return Random.element(candidates);
+		}
 	}
 
 	@Override
@@ -174,6 +220,9 @@ public class LastLevel extends Level {
 			case Terrain.STATUE:
 			case Terrain.STATUE_SP:
 				return Messages.get(HallsLevel.class, "statue_name");
+			case Terrain.REGION_DECO:
+			case Terrain.REGION_DECO_ALT:
+				return Messages.get(HallsLevel.class, "region_deco_name");
 			default:
 				return super.tileName( tile );
 		}
@@ -189,6 +238,9 @@ public class LastLevel extends Level {
 				return Messages.get(HallsLevel.class, "statue_desc");
 			case Terrain.BOOKSHELF:
 				return Messages.get(HallsLevel.class, "bookshelf_desc");
+			case Terrain.REGION_DECO:
+			case Terrain.REGION_DECO_ALT:
+				return Messages.get(HallsLevel.class, "region_deco_desc");
 			default:
 				return super.tileDesc( tile );
 		}
@@ -199,29 +251,6 @@ public class LastLevel extends Level {
 		super.addVisuals();
 		HallsLevel.addHallsVisuals(this, visuals);
 		return visuals;
-	}
-
-	@Override
-	public void restoreFromBundle(Bundle bundle) {
-		super.restoreFromBundle(bundle);
-		for (int i=0; i < length(); i++) {
-			int flags = Terrain.flags[map[i]];
-			if ((flags & Terrain.PIT) != 0){
-				passable[i] = avoid[i] = false;
-				solid[i] = true;
-			}
-		}
-		for (int i = (height-ROOM_TOP+2)*width; i < length; i++){
-			passable[i] = avoid[i] = false;
-			solid[i] = true;
-		}
-		for (int i = (height-ROOM_TOP+1)*width; i < length; i++){
-			if (i % width < 4 || i % width > 12 || i >= (length-width)){
-				discoverable[i] = false;
-			} else {
-				visited[i] = true;
-			}
-		}
 	}
 
 	public static class CustomFloor extends CustomTilemap {
@@ -244,7 +273,7 @@ public class LastLevel extends Level {
 		public Tilemap create() {
 			Tilemap v = super.create();
 
-			int candlesStart = Dungeon.level.exit - 3 - 3*Dungeon.level.width();
+			int candlesStart = AMULET_POS - 3 - 3*Dungeon.level.width();
 
 			int cell = tileX + tileY * Dungeon.level.width();
 			int[] map = Dungeon.level.map;

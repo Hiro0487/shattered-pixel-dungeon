@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,9 +31,12 @@ public class Terrain {
 	public static final int DOOR			= 5;
 	public static final int OPEN_DOOR		= 6;
 	public static final int ENTRANCE		= 7;
+	public static final int ENTRANCE_SP		= 37;
 	public static final int EXIT			= 8;
 	public static final int EMBERS			= 9;
 	public static final int LOCKED_DOOR		= 10;
+	public static final int HERO_LKD_DR     = 38; //a door that was locked by the skeleton key
+	public static final int CRYSTAL_DOOR	= 31;
 	public static final int PEDESTAL		= 11;
 	public static final int WALL_DECO		= 12;
 	public static final int BARRICADE		= 13;
@@ -49,12 +52,21 @@ public class Terrain {
 	public static final int EMPTY_DECO		= 20;
 	public static final int LOCKED_EXIT		= 21;
 	public static final int UNLOCKED_EXIT	= 22;
-	public static final int SIGN			= 23;
 	public static final int WELL			= 24;
-	public static final int STATUE			= 25;
-	public static final int STATUE_SP		= 26;
 	public static final int BOOKSHELF		= 27;
 	public static final int ALCHEMY			= 28;
+
+	public static final int CUSTOM_DECO_EMPTY = 32; //regular empty tile that can't be overridden, used for custom visuals mainly
+	//solid environment decorations
+	public static final int CUSTOM_DECO	    = 23; //invisible decoration that will also be a custom visual, re-uses the old terrain ID for signs
+	public static final int CUSTOM_DECO_WTR = 39; //invisible decoration that needs water-passthrough, not floor
+	public static final int STATUE			= 25;
+	public static final int STATUE_SP		= 26;
+	//These decorations are environment-specific
+	public static final int REGION_DECO		= 33;
+	public static final int REGION_DECO_ALT = 34; //alt visual for region deco, sometimes SP, sometimes other
+	public static final int MINE_CRYSTAL    = 35;
+	public static final int MINE_BOULDER    = 36;
 
 	public static final int WATER		    = 29;
 	
@@ -77,10 +89,13 @@ public class Terrain {
 		flags[WALL]			= LOS_BLOCKING | SOLID;
 		flags[DOOR]			= PASSABLE | LOS_BLOCKING | FLAMABLE | SOLID;
 		flags[OPEN_DOOR]	= PASSABLE | FLAMABLE;
-		flags[ENTRANCE]		= PASSABLE/* | SOLID*/;
+		flags[ENTRANCE]		= PASSABLE;
+		flags[ENTRANCE_SP]	= flags[ENTRANCE];
 		flags[EXIT]			= PASSABLE;
 		flags[EMBERS]		= PASSABLE;
 		flags[LOCKED_DOOR]	= LOS_BLOCKING | SOLID;
+		flags[HERO_LKD_DR]  = flags[LOCKED_DOOR];
+		flags[CRYSTAL_DOOR]	= SOLID;
 		flags[PEDESTAL]		= PASSABLE;
 		flags[WALL_DECO]	= flags[WALL];
 		flags[BARRICADE]	= FLAMABLE | SOLID | LOS_BLOCKING;
@@ -96,12 +111,20 @@ public class Terrain {
 		flags[EMPTY_DECO]	= flags[EMPTY];
 		flags[LOCKED_EXIT]	= SOLID;
 		flags[UNLOCKED_EXIT]= PASSABLE;
-		flags[SIGN]			= SOLID; //Currently these are unused except for visual tile overrides where we want terrain to be solid with no other properties
 		flags[WELL]			= AVOID;
-		flags[STATUE]		= SOLID;
-		flags[STATUE_SP]	= flags[STATUE];
 		flags[BOOKSHELF]	= flags[BARRICADE];
 		flags[ALCHEMY]		= SOLID;
+
+		flags[CUSTOM_DECO_EMPTY] = flags[EMPTY];
+		flags[CUSTOM_DECO] = SOLID;
+		flags[CUSTOM_DECO_WTR] = SOLID;
+		flags[STATUE] = SOLID;
+		flags[STATUE_SP] = flags[STATUE];
+
+		flags[REGION_DECO] = flags[STATUE];
+		flags[REGION_DECO_ALT] = flags[STATUE_SP];
+		flags[MINE_CRYSTAL] = SOLID;
+		flags[MINE_BOULDER] = SOLID;
 
 	}
 
@@ -114,16 +137,6 @@ public class Terrain {
 		default:
 			return terr;
 		}
-	}
-
-	//removes signs, places floors instead
-	public static int[] convertTilesFrom0_6_0b(int[] map){
-		for (int i = 0; i < map.length; i++){
-			if (map[i] == 23){
-				map[i] = 1;
-			}
-		}
-		return map;
 	}
 
 }

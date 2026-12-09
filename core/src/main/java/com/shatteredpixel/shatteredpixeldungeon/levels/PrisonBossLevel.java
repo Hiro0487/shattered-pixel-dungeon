@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Bones;
 import com.shatteredpixel.shatteredpixeldungeon.Challenges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
@@ -37,8 +38,10 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.CellEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb;
 import com.shatteredpixel.shatteredpixeldungeon.items.keys.IronKey;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.HeavyBoomerang;
+import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.TenguDartTrap;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
@@ -47,14 +50,17 @@ import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TargetHealthIndicator;
-import com.shatteredpixel.shatteredpixeldungeon.utils.BArray;
+import com.watabou.utils.BArray;
 import com.watabou.noosa.Camera;
+import com.watabou.noosa.Game;
 import com.watabou.noosa.Group;
 import com.watabou.noosa.Tilemap;
+import com.watabou.noosa.audio.Music;
 import com.watabou.noosa.audio.Sample;
 import com.watabou.noosa.tweeners.AlphaTweener;
 import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
+import com.watabou.utils.Callback;
 import com.watabou.utils.PathFinder;
 import com.watabou.utils.Point;
 import com.watabou.utils.Random;
@@ -75,7 +81,6 @@ public class PrisonBossLevel extends Level {
 	public enum State {
 		START,
 		FIGHT_START,
-		TRAP_MAZES, //pre-0.8.1 saves
 		FIGHT_PAUSE,
 		FIGHT_ARENA,
 		WON
@@ -83,7 +88,18 @@ public class PrisonBossLevel extends Level {
 	
 	private State state;
 	private Tengu tengu;
-	
+
+	@Override
+	public void playLevelMusic() {
+		if (state == State.START){
+			Music.INSTANCE.end();
+		} else if (state == State.WON) {
+			Music.INSTANCE.playTracks(PrisonLevel.PRISON_TRACK_LIST, PrisonLevel.PRISON_TRACK_CHANCES, false);
+		} else {
+			Music.INSTANCE.play(Assets.Music.PRISON_BOSS, true);
+		}
+	}
+
 	public State state(){
 		return state;
 	}
@@ -118,7 +134,7 @@ public class PrisonBossLevel extends Level {
 		state = bundle.getEnum( STATE, State.class );
 		
 		//in some states tengu won't be in the world, in others he will be.
-		if (state == State.START || state == State.TRAP_MAZES || state == State.FIGHT_PAUSE) {
+		if (state == State.START || state == State.FIGHT_PAUSE) {
 			tengu = (Tengu)bundle.get( TENGU );
 		} else {
 			for (Mob mob : mobs){
@@ -161,15 +177,14 @@ public class PrisonBossLevel extends Level {
 	                                       new Point(8, 23), new Point(12, 23)};
 	
 	private void setMapStart(){
-		entrance = ENTRANCE_POS;
-		exit = 0;
+		transitions.add(new LevelTransition(this, ENTRANCE_POS, LevelTransition.Type.REGULAR_ENTRANCE));
 		
 		Painter.fill(this, 0, 0, 32, 32, Terrain.WALL);
 		
 		//Start
 		Painter.fill(this, entranceRoom, Terrain.WALL);
 		Painter.fill(this, entranceRoom, 1, Terrain.EMPTY);
-		Painter.set(this, entrance, Terrain.ENTRANCE);
+		Painter.set(this, ENTRANCE_POS, Terrain.ENTRANCE);
 		
 		Painter.fill(this, startHallway, Terrain.WALL);
 		Painter.fill(this, startHallway, 1, Terrain.EMPTY);
@@ -194,6 +209,14 @@ public class PrisonBossLevel extends Level {
 		for (Point p : startTorches){
 			Painter.set(this, p, Terrain.WALL_DECO);
 		}
+
+		addCagesToCells();
+
+		//we set up the exit for consistently with other levels, even though it's in the walls
+		LevelTransition exit = new LevelTransition(this, pointToCell(levelExit), LevelTransition.Type.REGULAR_EXIT);
+		exit.right+=2;
+		exit.bottom+=3;
+		transitions.add(exit);
 	}
 
 	//area where items/chars are preserved when moving to the arena
@@ -201,8 +224,7 @@ public class PrisonBossLevel extends Level {
 
 	private void setMapPause(){
 		setMapStart();
-
-		exit = entrance = 0;
+		transitions.clear();
 
 		Painter.set(this, tenguCell.left+4, tenguCell.top, Terrain.DOOR);
 
@@ -213,13 +235,15 @@ public class PrisonBossLevel extends Level {
 		Painter.set(this, startHallway.left+1, startHallway.top, Terrain.EMPTY);
 		Painter.set(this, startHallway.left+1, startHallway.top+1, Terrain.DOOR);
 
+		addCagesToCells();
+
 	}
 	
 	private static final Rect arena = new Rect(3, 1, 18, 16);
 	
 	private void setMapArena(){
-		exit = entrance = 0;
-		
+		transitions.clear();
+
 		Painter.fill(this, 0, 0, 32, 32, Terrain.WALL);
 		
 		Painter.fill(this, arena, Terrain.WALL);
@@ -234,7 +258,7 @@ public class PrisonBossLevel extends Level {
 	private static int C = Terrain.CHASM;
 	
 	private static final Point endStart = new Point( startHallway.left+2, startHallway.top+2);
-	private static final Point levelExit = new Point( endStart.x+12, endStart.y+6);
+	private static final Point levelExit = new Point( endStart.x+11, endStart.y+6);
 	private static final int[] endMap = new int[]{
 			W, W, D, W, W, W, W, W, W, W, W, W, W, W,
 			W, e, e, e, W, W, W, W, W, W, W, W, W, W,
@@ -292,8 +316,8 @@ public class PrisonBossLevel extends Level {
 			i += 14;
 			cell += width();
 		}
-		
-		exit = pointToCell(levelExit);
+
+		addCagesToCells();
 	}
 	
 	//keep track of removed items as the level is changed. Dump them back into the level at the end.
@@ -302,13 +326,18 @@ public class PrisonBossLevel extends Level {
 	private void clearEntities(Rect safeArea){
 		for (Heap heap : heaps.valueList()){
 			if (safeArea == null || !safeArea.inside(cellToPoint(heap.pos))){
-				storedItems.addAll(heap.items);
+				for (Item item : heap.items){
+					if (!(item instanceof Bomb) || ((Bomb)item).fuse == null){
+						storedItems.add(item);
+					}
+				}
 				heap.destroy();
 			}
 		}
 		
 		for (HeavyBoomerang.CircleBack b : Dungeon.hero.buffs(HeavyBoomerang.CircleBack.class)){
-			if (safeArea == null || !safeArea.inside(cellToPoint(b.returnPos()))){
+			if (b.activeDepth() == Dungeon.depth
+					&& (safeArea == null || !safeArea.inside(cellToPoint(b.returnPos())))){
 				storedItems.add(b.cancel());
 			}
 		}
@@ -340,7 +369,7 @@ public class PrisonBossLevel extends Level {
 		addVisuals(); //this also resets existing visuals
 		traps.clear();
 
-		for (CustomTilemap t : customTiles){
+		for (CustomTilemap t : customTiles.toArray(new CustomTilemap[0])){
 			if (t instanceof FadingTraps){
 				((FadingTraps) t).remove();
 			}
@@ -348,6 +377,25 @@ public class PrisonBossLevel extends Level {
 		
 		GameScene.resetMap();
 		Dungeon.observe();
+	}
+
+	//randomly places up to 5 cages on tiles that are aside walls (but not torches or doors!)
+	public void addCagesToCells(){
+		Random.pushGenerator(Dungeon.seedCurDepth());
+			for (int i = 0; i < 5; i++){
+				int cell = randomPrisonCellPos();
+				boolean valid = false;
+				for (int j : PathFinder.NEIGHBOURS4){
+					if (map[cell+j] == Terrain.WALL){
+						valid = true;
+					}
+				}
+				if (valid){
+					Painter.set(this, cell, Terrain.REGION_DECO);
+				}
+			}
+
+		Random.popGenerator();
 	}
 	
 	@Override
@@ -381,8 +429,18 @@ public class PrisonBossLevel extends Level {
 				}
 				
 				seal();
+				Statistics.qualifiedForBossChallengeBadge = true;
 				set(pointToCell(tenguCellDoor), Terrain.LOCKED_DOOR);
 				GameScene.updateMap(pointToCell(tenguCellDoor));
+
+				int tenguDoorPos = pointToCell(tenguCellDoor);
+				Heap h = heaps.get(tenguDoorPos);
+				if (h != null){
+					for (Item i : h.items){
+						drop(i, tenguDoorPos + width()).sprite.drop(tenguDoorPos);
+					}
+					h.destroy();
+				}
 
 				//moves intelligent allies with the hero, preferring closer pos to cell door
 				int doorPos = pointToCell(tenguCellDoor);
@@ -391,10 +449,20 @@ public class PrisonBossLevel extends Level {
 				
 				tengu.state = tengu.HUNTING;
 				tengu.pos = tenguPos;
-				GameScene.add( tengu );
+				GameScene.add( tengu, 1 );
 				tengu.notice();
+
+				CellEmitter.get( tengu.pos ).burst( Speck.factory( Speck.WOOL ), 6 );
+				Sample.INSTANCE.play( Assets.Sounds.PUFF );
 				
 				state = State.FIGHT_START;
+
+				Game.runOnRenderThread(new Callback() {
+					@Override
+					public void call() {
+						Music.INSTANCE.play(Assets.Music.PRISON_BOSS, true);
+					}
+				});
 				break;
 				
 			case FIGHT_START:
@@ -407,6 +475,7 @@ public class PrisonBossLevel extends Level {
 				Doom d = tengu.buff(Doom.class);
 				Actor.remove(tengu);
 				mobs.remove(tengu);
+				tengu.clearTime();
 				TargetHealthIndicator.instance.target(null);
 				tengu.sprite.kill();
 				if (d != null) tengu.add(d);
@@ -417,7 +486,6 @@ public class PrisonBossLevel extends Level {
 				state = State.FIGHT_PAUSE;
 				break;
 
-			case TRAP_MAZES: //for pre-0.8.1 saves
 			case FIGHT_PAUSE:
 				
 				Dungeon.hero.interrupt();
@@ -429,8 +497,10 @@ public class PrisonBossLevel extends Level {
 				
 				tengu.state = tengu.HUNTING;
 				tengu.pos = (arena.left + arena.width()/2) + width()*(arena.top+2);
-				GameScene.add(tengu);
+				GameScene.add( tengu, 1 );
 				tengu.notice();
+
+				CellEmitter.get( tengu.pos ).burst( Speck.factory( Speck.WOOL ), 6 );
 				
 				GameScene.flash(0x80FFFFFF);
 				Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -486,6 +556,17 @@ public class PrisonBossLevel extends Level {
 				Sample.INSTANCE.play(Assets.Sounds.BLAST);
 				
 				state = State.WON;
+				Game.runOnRenderThread(new Callback() {
+					@Override
+					public void call() {
+						Music.INSTANCE.fadeOut(5f, new Callback() {
+							@Override
+							public void call() {
+								Music.INSTANCE.end();
+							}
+						});
+					}
+				});
 				break;
 		}
 	}
@@ -494,8 +575,6 @@ public class PrisonBossLevel extends Level {
 	
 	@Override
 	public void occupyCell(Char ch) {
-		super.occupyCell(ch);
-		
 		if (ch == Dungeon.hero){
 			switch (state){
 				case START:
@@ -503,7 +582,6 @@ public class PrisonBossLevel extends Level {
 						progress();
 					}
 					break;
-				case TRAP_MAZES: //pre-0.8.1
 				case FIGHT_PAUSE:
 					
 					if (cellToPoint(ch.pos).y <= startHallway.top+1){
@@ -512,6 +590,8 @@ public class PrisonBossLevel extends Level {
 					break;
 			}
 		}
+
+		super.occupyCell(ch);
 	}
 	
 	@Override
@@ -525,13 +605,41 @@ public class PrisonBossLevel extends Level {
 	
 	@Override
 	protected void createItems() {
-		Item item = Bones.get();
-		if (item != null) {
-			drop( item, randomRespawnCell( null ) ).setHauntedIfCursed().type = Heap.Type.REMAINS;
-		}
-		drop(new IronKey(10), randomPrisonCellPos());
+		Random.pushGenerator(Random.Long());
+			ArrayList<Item> bonesItems = Bones.get();
+			if (bonesItems != null) {
+				int pos;
+				do {
+					pos = randomRespawnCell(null);
+				} while (pos == entrance());
+				for (Item i : bonesItems) {
+					drop(i, pos).setHauntedIfCursed().type = Heap.Type.REMAINS;
+				}
+			}
+		Random.popGenerator();
+
+		int pos;
+		do {
+			pos = randomPrisonCellPos();
+		} while (solid[pos]);
+		drop(new IronKey(10), pos);
 	}
-	
+
+	@Override
+	public ArrayList<Item> getItemsToPreserveFromSealedResurrect() {
+		ArrayList<Item> items = super.getItemsToPreserveFromSealedResurrect();
+
+		items.addAll(storedItems);
+
+		for (Item i : items.toArray(new Item[0])){
+			if (i instanceof Tengu.BombAbility.BombItem || i instanceof Tengu.ShockerAbility.ShockerItem){
+				items.remove(i);
+			}
+		}
+
+		return items;
+	}
+
 	private int randomPrisonCellPos(){
 		Rect room = startCells[Random.Int(startCells.length)];
 		
@@ -550,7 +658,7 @@ public class PrisonBossLevel extends Level {
 		Painter.fill(this, tenguCell, 1, Terrain.EMPTY);
 		buildFlagMaps();
 
-		for (CustomTilemap vis : customTiles){
+		for (CustomTilemap vis : customTiles.toArray(new CustomTilemap[0])){
 			if (vis instanceof FadingTraps){
 				((FadingTraps) vis).remove();
 			}
@@ -578,6 +686,12 @@ public class PrisonBossLevel extends Level {
 		int tries = 0;
 		do {
 			tries++;
+
+			if (tries >= 100){
+				tries = 0;
+				fill -= 0.01f;
+			}
+
 			trapsPatch = Patch.generate(7, 7, fill, 0, false);
 
 			PathFinder.buildDistanceMap(tenguPos, BArray.not(trapsPatch, null));
@@ -616,14 +730,21 @@ public class PrisonBossLevel extends Level {
 	
 	@Override
 	public int randomRespawnCell( Char ch ) {
-		int pos = ENTRANCE_POS; //random cell adjacent to the entrance.
-		int cell;
-		do {
-			cell = pos + PathFinder.NEIGHBOURS8[Random.Int(8)];
-		} while (!passable[cell]
-				|| (Char.hasProp(ch, Char.Property.LARGE) && !openSpace[cell])
-				|| Actor.findChar(cell) != null);
-		return cell;
+		ArrayList<Integer> candidates = new ArrayList<>();
+		for (int i : PathFinder.NEIGHBOURS8){
+			int cell = ENTRANCE_POS + i;
+			if (passable[cell]
+					&& Actor.findChar(cell) == null
+					&& (!Char.hasProp(ch, Char.Property.LARGE) || openSpace[cell])){
+				candidates.add(cell);
+			}
+		}
+
+		if (candidates.isEmpty()){
+			return -1;
+		} else {
+			return Random.element(candidates);
+		}
 	}
 	
 	@Override
@@ -631,6 +752,9 @@ public class PrisonBossLevel extends Level {
 		switch (tile) {
 			case Terrain.WATER:
 				return Messages.get(PrisonLevel.class, "water_name");
+			case Terrain.REGION_DECO:
+			case Terrain.REGION_DECO_ALT:
+				return Messages.get(PrisonLevel.class, "region_deco_name");
 			default:
 				return super.tileName( tile );
 		}
@@ -643,6 +767,9 @@ public class PrisonBossLevel extends Level {
 				return Messages.get(PrisonLevel.class, "empty_deco_desc");
 			case Terrain.BOOKSHELF:
 				return Messages.get(PrisonLevel.class, "bookshelf_desc");
+			case Terrain.REGION_DECO:
+			case Terrain.REGION_DECO_ALT:
+				return Messages.get(PrisonLevel.class, "region_deco_desc");
 			default:
 				return super.tileDesc( tile );
 		}
@@ -759,7 +886,7 @@ public class PrisonBossLevel extends Level {
 	public static class ExitVisual extends CustomTilemap {
 		
 		{
-			texture = Assets.Environment.PRISON_EXIT_NEW;
+			texture = Assets.Environment.PRISON_EXIT;
 			
 			tileW = 14;
 			tileH = 11;
@@ -805,7 +932,7 @@ public class PrisonBossLevel extends Level {
 	public static class ExitVisualWalls extends CustomTilemap {
 		
 		{
-			texture = Assets.Environment.PRISON_EXIT_NEW;
+			texture = Assets.Environment.PRISON_EXIT;
 			
 			tileW = 14;
 			tileH = 22;

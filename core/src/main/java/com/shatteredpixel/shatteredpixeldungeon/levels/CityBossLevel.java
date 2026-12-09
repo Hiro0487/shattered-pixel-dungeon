@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,6 +24,7 @@ package com.shatteredpixel.shatteredpixeldungeon.levels;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Bones;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DwarfKing;
@@ -31,16 +32,22 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Imp;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.CityPainter;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.ImpShopRoom;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
+import com.shatteredpixel.shatteredpixeldungeon.ui.BossHealthBar;
+import com.watabou.noosa.Game;
 import com.watabou.noosa.Group;
+import com.watabou.noosa.Image;
 import com.watabou.noosa.Tilemap;
+import com.watabou.noosa.audio.Music;
 import com.watabou.noosa.tweeners.AlphaTweener;
 import com.watabou.utils.Bundle;
+import com.watabou.utils.Callback;
 import com.watabou.utils.PathFinder;
 import com.watabou.utils.Point;
 import com.watabou.utils.Random;
@@ -81,6 +88,22 @@ public class CityBossLevel extends Level {
 	private ImpShopRoom impShop;
 
 	@Override
+	public void playLevelMusic() {
+		if (locked){
+			if (BossHealthBar.isBleeding()){
+				Music.INSTANCE.play(Assets.Music.CITY_BOSS_FINALE, true);
+			} else {
+				Music.INSTANCE.play(Assets.Music.CITY_BOSS, true);
+			}
+		//if top door isn't unlocked
+		} else if (map[topDoor] == Terrain.LOCKED_DOOR){
+			Music.INSTANCE.end();
+		} else {
+			Music.INSTANCE.playTracks(CityLevel.CITY_TRACK_LIST, CityLevel.CITY_TRACK_CHANCES, false);
+		}
+	}
+
+	@Override
 	public String tilesTex() {
 		return Assets.Environment.TILES_CITY;
 	}
@@ -102,7 +125,7 @@ public class CityBossLevel extends Level {
 	public void restoreFromBundle( Bundle bundle ) {
 		super.restoreFromBundle( bundle );
 		impShop = (ImpShopRoom) bundle.get( IMP_SHOP );
-		if (map[topDoor] != Terrain.LOCKED_DOOR && Imp.Quest.isCompleted() && !impShop.shopSpawned()){
+		if (map[topDoor] != Terrain.LOCKED_DOOR && Imp.Quest.earnedShop() && !impShop.shopSpawned()){
 			spawnShop();
 		}
 	}
@@ -120,23 +143,27 @@ public class CityBossLevel extends Level {
 		Painter.fill(this, entry.left+3, entry.top+3, 1, 5, Terrain.BOOKSHELF);
 		Painter.fill(this, entry.right-4, entry.top+3, 1, 5, Terrain.BOOKSHELF);
 
+		Painter.set(this, entry.left+5, entry.top+1, Terrain.REGION_DECO);
+		Painter.set(this, entry.left+7, entry.top+1, Terrain.REGION_DECO);
+
 		Point c = entry.center();
 
 		Painter.fill(this, c.x-1, c.y-2, 3, 1, Terrain.STATUE);
 		Painter.fill(this, c.x-1, c.y, 3, 1, Terrain.STATUE);
 		Painter.fill(this, c.x-1, c.y+2, 3, 1, Terrain.STATUE);
-		Painter.fill(this, c.x, entry.top+1, 1, 6, Terrain.EMPTY_SP);
+		Painter.fill(this, c.x, entry.top+1, 1, 6, Terrain.CUSTOM_DECO_EMPTY);
 
 		Painter.set(this, c.x, entry.top, Terrain.DOOR);
 
-		entrance = c.x + (c.y+2)*width();
+		int entrance = c.x + (c.y+2)*width();
 		Painter.set(this, entrance, Terrain.ENTRANCE);
+		transitions.add(new LevelTransition(this, entrance, LevelTransition.Type.REGULAR_ENTRANCE));
 
 		//DK's throne room
 		Painter.fillDiamond(this, arena, 1, Terrain.EMPTY);
 
-		Painter.fill(this, arena, 5, Terrain.EMPTY_SP);
-		Painter.fill(this, arena, 6, Terrain.SIGN);
+		Painter.fill(this, arena, 5, Terrain.CUSTOM_DECO_EMPTY);
+		Painter.fill(this, arena, 6, Terrain.CUSTOM_DECO);
 
 		c = arena.center();
 		Painter.set(this, c.x-3, c.y, Terrain.STATUE);
@@ -149,13 +176,19 @@ public class CityBossLevel extends Level {
 		Painter.set(this, pedestals[2], Terrain.PEDESTAL);
 		Painter.set(this, pedestals[3], Terrain.PEDESTAL);
 
+		Painter.fill(this, c.x, c.y+2, 1, 4, Terrain.CUSTOM_DECO_EMPTY);
+
 		Painter.set(this, c.x, arena.top, Terrain.LOCKED_DOOR);
 
 		//exit hallway
 		Painter.fill(this, end, Terrain.CHASM);
 		Painter.fill(this, end.left+4, end.top+5, 7, 18, Terrain.EMPTY);
 		Painter.fill(this, end.left+4, end.top+5, 7, 4, Terrain.EXIT);
-		exit = end.left+7 + (end.top+8)*width();
+
+		int exitCell = end.left+7 + (end.top+8)*width();
+		LevelTransition exit = new LevelTransition(this, exitCell, LevelTransition.Type.REGULAR_EXIT);
+		exit.set(end.left+4, end.top+4, end.left+4+6, end.top+4+4);
+		transitions.add(exit);
 
 		impShop = new ImpShopRoom();
 		impShop.set(end.left+3, end.top+12, end.left+11, end.top+20);
@@ -167,6 +200,7 @@ public class CityBossLevel extends Level {
 		Painter.fill(this, end.left+5, end.bottom+1, 5, 1, Terrain.EMPTY);
 		Painter.fill(this, end.left+6, end.bottom+2, 3, 1, Terrain.EMPTY);
 
+		impShop.paint(this);
 		new CityPainter().paint(this, null);
 
 		//pillars last, no deco on these
@@ -183,6 +217,10 @@ public class CityBossLevel extends Level {
 		CustomTilemap customVisuals = new CustomGroundVisuals();
 		customVisuals.setRect(0, 0, width(), height());
 		customTiles.add(customVisuals);
+
+		customVisuals = new CustomTerrainVisuals();
+		customVisuals.setRect(0, 0, width(), height());
+		customTerrain.add(customVisuals);
 
 		customVisuals = new CustomWallVisuals();
 		customVisuals.setRect(0, 0, width(), height());
@@ -232,43 +270,62 @@ public class CityBossLevel extends Level {
 
 	@Override
 	protected void createItems() {
-		Item item = Bones.get();
-		if (item != null) {
-			int pos;
-			do {
-				pos = randomRespawnCell(null);
-			} while (pos == entrance);
-			drop( item, pos ).setHauntedIfCursed().type = Heap.Type.REMAINS;
-		}
+		Random.pushGenerator(Random.Long());
+			ArrayList<Item> bonesItems = Bones.get();
+			if (bonesItems != null) {
+				int pos;
+				do {
+					pos = randomRespawnCell(null);
+				} while (pos == entrance());
+				for (Item i : bonesItems) {
+					drop(i, pos).setHauntedIfCursed().type = Heap.Type.REMAINS;
+				}
+			}
+		Random.popGenerator();
 	}
 
 	@Override
 	public int randomRespawnCell( Char ch ) {
-		int cell;
-		do {
-			cell = entrance + PathFinder.NEIGHBOURS8[Random.Int(8)];
-		} while (!passable[cell]
-				|| (Char.hasProp(ch, Char.Property.LARGE) && !openSpace[cell])
-				|| Actor.findChar(cell) != null);
-		return cell;
+		ArrayList<Integer> candidates = new ArrayList<>();
+		for (int i : PathFinder.NEIGHBOURS8){
+			int cell = entrance() + i;
+			if (passable[cell]
+					&& Actor.findChar(cell) == null
+					&& (!Char.hasProp(ch, Char.Property.LARGE) || openSpace[cell])){
+				candidates.add(cell);
+			}
+		}
+
+		if (candidates.isEmpty()){
+			return -1;
+		} else {
+			return Random.element(candidates);
+		}
+	}
+
+	@Override
+	public boolean invalidHeroPos(int tile) {
+		//hero cannot be above top door if it is locked
+		if (map[topDoor] == Terrain.LOCKED_DOOR && tile <= topDoor){
+			return true;
+		}
+		return super.invalidHeroPos(tile);
 	}
 
 	@Override
 	public void occupyCell( Char ch ) {
-
-		super.occupyCell( ch );
-
 		if (map[bottomDoor] != Terrain.LOCKED_DOOR && map[topDoor] == Terrain.LOCKED_DOOR
 				&& ch.pos < bottomDoor && ch == Dungeon.hero) {
-
 			seal();
-
 		}
+
+		super.occupyCell( ch );
 	}
 
 	@Override
 	public void seal() {
 		super.seal();
+		Statistics.qualifiedForBossChallengeBadge = true;
 
 		//moves intelligent allies with the hero, preferring closer pos to entrance door
 		int doorPos = pointToCell(new Point(arena.left + arena.width()/2, arena.bottom));
@@ -279,6 +336,7 @@ public class CityBossLevel extends Level {
 		boss.state = boss.WANDERING;
 		boss.pos = pointToCell(arena.center());
 		GameScene.add( boss );
+		boss.beckon(Dungeon.hero.pos);
 
 		if (heroFOV[boss.pos]) {
 			boss.notice();
@@ -289,6 +347,21 @@ public class CityBossLevel extends Level {
 		set( bottomDoor, Terrain.LOCKED_DOOR );
 		GameScene.updateMap( bottomDoor );
 		Dungeon.observe();
+
+		Heap h = heaps.get(bottomDoor);
+		if (h != null){
+			for (Item i : h.items){
+				drop(i, bottomDoor-width()).sprite.drop(bottomDoor);
+			}
+			h.destroy();
+		}
+
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() {
+				Music.INSTANCE.play(Assets.Music.CITY_BOSS, true);
+			}
+		});
 	}
 
 	@Override
@@ -301,14 +374,26 @@ public class CityBossLevel extends Level {
 		set( topDoor, Terrain.DOOR );
 		GameScene.updateMap( topDoor );
 
-		if (Imp.Quest.isCompleted()) {
+		if (Imp.Quest.earnedShop()) {
 			spawnShop();
 		}
 		Dungeon.observe();
+
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() {
+				Music.INSTANCE.fadeOut(5f, new Callback() {
+					@Override
+					public void call() {
+						Music.INSTANCE.end();
+					}
+				});
+			}
+		});
 	}
 
 	private void spawnShop(){
-		while (impShop.itemCount() >= 7*(impShop.height()-2)){
+		while (impShop.spacesNeeded() >= 7*(impShop.height()-2)){
 			impShop.bottom++;
 		}
 		impShop.spawnShop(this);
@@ -321,6 +406,9 @@ public class CityBossLevel extends Level {
 				return Messages.get(CityLevel.class, "water_name");
 			case Terrain.HIGH_GRASS:
 				return Messages.get(CityLevel.class, "high_grass_name");
+			case Terrain.REGION_DECO:
+			case Terrain.REGION_DECO_ALT:
+				return Messages.get(CityLevel.class, "region_deco_name");
 			default:
 				return super.tileName( tile );
 		}
@@ -330,19 +418,21 @@ public class CityBossLevel extends Level {
 	public String tileDesc(int tile) {
 		switch (tile) {
 			case Terrain.ENTRANCE:
+			case Terrain.ENTRANCE_SP:
 				return Messages.get(CityLevel.class, "entrance_desc");
 			case Terrain.EXIT:
 				return Messages.get(CityLevel.class, "exit_desc");
 			case Terrain.WALL_DECO:
 			case Terrain.EMPTY_DECO:
 				return Messages.get(CityLevel.class, "deco_desc");
-			case Terrain.EMPTY_SP:
-				return Messages.get(CityLevel.class, "sp_desc");
 			case Terrain.STATUE:
 			case Terrain.STATUE_SP:
 				return Messages.get(CityLevel.class, "statue_desc");
 			case Terrain.BOOKSHELF:
 				return Messages.get(CityLevel.class, "bookshelf_desc");
+			case Terrain.REGION_DECO:
+			case Terrain.REGION_DECO_ALT:
+				return Messages.get(CityLevel.class, "region_deco_desc");
 			default:
 				return super.tileDesc( tile );
 		}
@@ -353,6 +443,13 @@ public class CityBossLevel extends Level {
 		super.addVisuals();
 		CityLevel.addCityVisuals(this, visuals);
 		return visuals;
+	}
+
+	@Override
+	public Group addWallVisuals() {
+		super.addWallVisuals();
+		CityLevel.addCityWallVisuals( this, wallVisuals );
+		return wallVisuals;
 	}
 
 	public static class CustomGroundVisuals extends CustomTilemap {
@@ -449,47 +546,86 @@ public class CityBossLevel extends Level {
 				if (map[i] == Terrain.PEDESTAL){
 					data[i] = 13*8 + 4;
 
-				//statues that should face left instead of right
-				} else if (map[i] == Terrain.STATUE && i%tileW > 7) {
-					data[i] = 15 * 8 + 4;
+				//statues
+				} else if (map[i] == Terrain.STATUE) {
 
-				//carpet tiles
-				} else if (map[i] == Terrain.EMPTY_SP) {
+					//throne statues
+					if (i < tileW*32){
+						//facing left
+						if (i%tileW > 7) {
+							data[i] = 10 * 8 + 7;
+
+							i++;
+							data[i] = 11 * 8 + 7;
+
+						} else {
+							data[i] = 8 * 8 + 7;
+							i++;
+							data[i] = 9 * 8 + 7;
+						}
+					} else {
+
+						//regular statues facing left
+						if (i % tileW > 7) {
+							data[i] = 15 * 8 + 4;
+						} else {
+							data[i] = -1;
+						}
+
+					}
+
+				//carpet tiles, uses both terrain types for compatibility with pre-v4.0 saves
+				} else if (map[i] == Terrain.CUSTOM_DECO_EMPTY || map[i] == Terrain.EMPTY_SP) {
 					//top row of DK's throne
-					if (map[i + 1] == Terrain.EMPTY_SP && map[i + tileW] == Terrain.EMPTY_SP) {
+					if ((map[i + 1] == Terrain.CUSTOM_DECO_EMPTY && map[i + tileW] == Terrain.CUSTOM_DECO_EMPTY)
+						|| (map[i + 1] == Terrain.EMPTY_SP && map[i + tileW] == Terrain.EMPTY_SP)) {
 						data[i] = 13 * 8 + 1;
 						data[++i] = 13 * 8 + 2;
 						data[++i] = 13 * 8 + 3;
 
-						//mid row of DK's throne
-					}else if (map[i + 1] == Terrain.SIGN) {
+					//mid row of DK's throne
+					}else if (map[i + 1] == Terrain.CUSTOM_DECO) {
 						data[i] = 14 * 8 + 1;
 						data[++i] = 14 * 8 + 2;
 						data[++i] = 14 * 8 + 3;
 
-						//bottom row of DK's throne
-					} else if (map[i+1] == Terrain.EMPTY_SP && map[i-tileW] == Terrain.EMPTY_SP){
+					//bottom row of DK's throne
+					} else if ((map[i+1] == Terrain.CUSTOM_DECO_EMPTY && map[i-tileW] == Terrain.CUSTOM_DECO_EMPTY)
+						|| (map[i+1] == Terrain.EMPTY_SP && map[i-tileW] == Terrain.EMPTY_SP) ){
 						data[i] = 15*8 + 1;
 						data[++i] = 15*8 + 2;
 						data[++i] = 15*8 + 3;
 
-					//otherwise entrance carpet
-					} else if (map[i-tileW] != Terrain.EMPTY_SP){
+					//otherwise entrance carpets
+					} else if ((map[i-tileW] != Terrain.CUSTOM_DECO_EMPTY && map[i-tileW] != Terrain.EMPTY_SP) || map[i-2*tileW] == Terrain.CUSTOM_DECO){
 						data[i] = 13*8 + 0;
-					} else if (map[i+tileW] != Terrain.EMPTY_SP){
+					} else if (map[i+tileW] != Terrain.CUSTOM_DECO_EMPTY && map[i+tileW] != Terrain.EMPTY_SP){
 						data[i] = 15*8 + 0;
 					} else {
 						data[i] = 14*8 + 0;
 					}
 
-					//otherwise no tile here
+				//otherwise no tile here
 				} else {
+
 					data[i] = -1;
 				}
 			}
 
 			v.map( data, tileW );
 			return v;
+		}
+
+		@Override
+		public boolean allowWater(int tileX, int tileY) {
+			if (super.allowWater(tileX, tileY)){
+				return true;
+			} else {
+				//allow curtain tails
+				int i = tileX + tileY*tileW;
+				int[] map = Dungeon.level.map;
+				return i > tileW*32 && (map[i] == Terrain.EMPTY || map[i] == Terrain.EMPTY_DECO) && map[i-tileW] == Terrain.WALL_DECO;
+			}
 		}
 
 		@Override
@@ -502,9 +638,9 @@ public class CityBossLevel extends Level {
 					return Messages.get(HallsLevel.class, "statue_name");
 				}
 
-				//DK arena tiles
+			//DK arena tiles
 			} else {
-				if (Dungeon.level.map[cell] == Terrain.SIGN){
+				if (Dungeon.level.map[cell] == Terrain.CUSTOM_DECO){
 					return Messages.get(CityBossLevel.class, "throne_name");
 				} else if (Dungeon.level.map[cell] == Terrain.PEDESTAL){
 					return Messages.get(CityBossLevel.class, "summoning_name");
@@ -530,7 +666,7 @@ public class CityBossLevel extends Level {
 
 			//DK arena tiles
 			} else {
-				if (Dungeon.level.map[cell] == Terrain.SIGN){
+				if (Dungeon.level.map[cell] == Terrain.CUSTOM_DECO){
 					return Messages.get(CityBossLevel.class, "throne_desc");
 				} else if (Dungeon.level.map[cell] == Terrain.PEDESTAL){
 					return Messages.get(CityBossLevel.class, "summoning_desc");
@@ -538,6 +674,82 @@ public class CityBossLevel extends Level {
 			}
 
 			return super.desc(tileX, tileY);
+		}
+	}
+
+	public static class CustomTerrainVisuals extends CustomTilemap {
+
+		{
+			texture = Assets.Environment.CITY_BOSS;
+			tileW = 15;
+			tileH = 48;
+		}
+
+		@Override
+		public Tilemap create() {
+			Tilemap v = super.create();
+			int[] data = new int[tileW*tileH];
+			int[] map = Dungeon.level.map;
+
+			//upper part of the level, skull statues
+			for (int i = tileW; i < tileW*22; i++){
+				if (map[i] == Terrain.STATUE) {
+					data[i] = 15*8 + 5;
+				} else {
+					data[i] = -1;
+				}
+			}
+
+			//lower part: statues and banners
+			for (int i = tileW*22; i < tileW * tileH; i++){
+
+				if (map[i] == Terrain.STATUE) {
+
+					//throne statues
+					if (i < tileW*32){
+						//facing left
+						if (i%tileW > 7) {
+							data[i] = 10 * 8 + 7;
+
+							i++;
+							data[i] = 11 * 8 + 7;
+
+						} else {
+							data[i] = 8 * 8 + 7;
+							i++;
+							data[i] = 9 * 8 + 7;
+						}
+					} else {
+
+						//regular statues facing left
+						if (i % tileW > 7) {
+							data[i] = 15 * 8 + 4;
+						} else {
+							data[i] = -1;
+						}
+
+					}
+
+				//banners along walls
+				} else if (i < tileW*32 && map[i] == Terrain.WALL_DECO && map[i+tileW] != Terrain.WALL) {
+					data[i] = 6*8 + 7;
+				} else if (i < tileW*32 && (map[i] == Terrain.EMPTY || map[i] == Terrain.EMPTY_DECO) && map[i-tileW] == Terrain.WALL_DECO) {
+					data[i] = 7*8 + 7;
+
+				//otherwise no tile here
+				} else {
+
+					data[i] = -1;
+				}
+			}
+
+			v.map( data, tileW );
+			return v;
+		}
+
+		@Override
+		public Image image(int tileX, int tileY) {
+			return null;
 		}
 	}
 
@@ -606,7 +818,7 @@ public class CityBossLevel extends Level {
 				//Statues that need to face left instead of right
 				if (map[i] == Terrain.STATUE && i%tileW > 7){
 					data[i-tileW] = 14*8 + 4;
-				} else if (map[i] == Terrain.SIGN){
+				} else if (map[i] == Terrain.CUSTOM_DECO){
 					data[i-tileW] = 13*8 + 5;
 				}
 

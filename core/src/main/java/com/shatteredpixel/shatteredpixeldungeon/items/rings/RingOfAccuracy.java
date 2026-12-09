@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,35 +21,56 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.items.rings;
 
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
-
-import java.text.DecimalFormat;
 
 public class RingOfAccuracy extends Ring {
 
 	{
 		icon = ItemSpriteSheet.Icons.RING_ACCURACY;
+		buffClass = Accuracy.class;
 	}
-	
-	public String statsInfo() {
-		if (isIdentified()){
-			return Messages.get(this, "stats", new DecimalFormat("#.##").format(100f * (Math.pow(1.3f, soloBuffedBonus()) - 1f)));
-		} else {
-			return Messages.get(this, "typical_stats", new DecimalFormat("#.##").format(30f));
-		}
+
+	//30% more accuracy per level
+	private static final float ACC_FACTOR = 1.3f;
+
+	public static float accuracyMultiplier( int bonus ){
+		return (float)Math.pow(ACC_FACTOR, bonus);
 	}
-	
+
+	public static float accuracyMultiplier( Char target ){
+		return accuracyMultiplier(getBuffedBonus(target, Accuracy.class));
+	}
+
 	@Override
 	protected RingBuff buff( ) {
 		return new Accuracy();
 	}
-	
-	public static float accuracyMultiplier( Char target ){
-		return (float)Math.pow(1.3f, getBuffedBonus(target, Accuracy.class));
+
+	public class Accuracy extends RingBuff {}
+
+	@Override
+	public String statsInfo() {
+		if (isIdentified()){
+			String info = Messages.get(this, "stats",
+					Messages.decimalFormat("#.##", 100f * (accuracyMultiplier(soloBuffedBonus()) - 1f)));
+
+			if (isEquipped(Dungeon.hero) && soloBuffedBonus() != combinedBuffedBonus(Dungeon.hero)){
+				info += "\n\n" + Messages.get(this, "combined_stats",
+						Messages.decimalFormat("#.##", 100f * (accuracyMultiplier(combinedBuffedBonus(Dungeon.hero)) - 1f)));
+			}
+
+			return info;
+		} else {
+			return Messages.get(this, "typical_stats", Messages.decimalFormat("#.##", 100*(accuracyMultiplier(1)-1f)));
+		}
 	}
-	
-	public class Accuracy extends RingBuff {
+
+	@Override
+	public String upgradeStat1(int level){
+		if (cursed && cursedKnown) level = Math.min(-1, level-3);
+		return Messages.decimalFormat("#.##", 100f * (accuracyMultiplier(level+1)-1f)) + "%";
 	}
 }

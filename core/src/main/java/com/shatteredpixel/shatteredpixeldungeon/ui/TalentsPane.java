@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,14 +23,20 @@ package com.shatteredpixel.shatteredpixeldungeon.ui;
 
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.Ratmogrify;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.watabou.noosa.ColorBlock;
+import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.ui.Component;
+import com.watabou.utils.Random;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,16 +50,18 @@ public class TalentsPane extends ScrollPane {
 	ColorBlock blocker;
 	RenderedTextBlock blockText;
 
-	public TalentsPane( boolean canUpgrade ) {
-		this( canUpgrade, Dungeon.hero.talents );
+	public TalentsPane( TalentButton.Mode mode ) {
+		this( mode, Dungeon.hero.talents );
 	}
 
-	public TalentsPane( boolean canUpgrade, ArrayList<LinkedHashMap<Talent, Integer>> talents ) {
+	public TalentsPane( TalentButton.Mode mode, ArrayList<LinkedHashMap<Talent, Integer>> talents ) {
 		super(new Component());
+
+		Ratmogrify.useRatroicEnergy = Dungeon.hero != null && Dungeon.hero.armorAbility instanceof Ratmogrify;
 
 		int tiersAvailable = 1;
 
-		if (!canUpgrade){
+		if (mode == TalentButton.Mode.INFO){
 			if (!Badges.isUnlocked(Badges.Badge.LEVEL_REACHED_1)){
 				tiersAvailable = 1;
 			} else if (!Badges.isUnlocked(Badges.Badge.LEVEL_REACHED_2) || !Badges.isUnlocked(Badges.Badge.BOSS_SLAIN_2)){
@@ -80,7 +88,7 @@ public class TalentsPane extends ScrollPane {
 		for (int i = 0; i < Math.min(tiersAvailable, talents.size()); i++){
 			if (talents.get(i).isEmpty()) continue;
 
-			TalentTierPane pane = new TalentTierPane(talents.get(i), i+1, canUpgrade);
+			TalentTierPane pane = new TalentTierPane(talents.get(i), i+1, mode);
 			panes.add(pane);
 			content.add(pane);
 
@@ -106,6 +114,10 @@ public class TalentsPane extends ScrollPane {
 			content.add(blockText);
 		} else {
 			blockText = null;
+		}
+
+		for (int i = panes.size()-1; i >= 0; i--){
+			content.bringToFront(panes.get(i));
 		}
 	}
 
@@ -155,8 +167,9 @@ public class TalentsPane extends ScrollPane {
 		ArrayList<TalentButton> buttons;
 
 		ArrayList<Image> stars = new ArrayList<>();
+		IconButton random;
 
-		public TalentTierPane(LinkedHashMap<Talent, Integer> talents, int tier, boolean canUpgrade){
+		public TalentTierPane(LinkedHashMap<Talent, Integer> talents, int tier, TalentButton.Mode mode){
 			super();
 
 			this.tier = tier;
@@ -165,11 +178,60 @@ public class TalentsPane extends ScrollPane {
 			title.hardlight(Window.TITLE_COLOR);
 			add(title);
 
-			if (canUpgrade) setupStars();
+			if (mode == TalentButton.Mode.UPGRADE) {
+				setupStars();
+				if (Dungeon.hero.talentPointsAvailable(tier) > 0){
+
+					random = new IconButton(Icons.SHUFFLE.get()){
+						@Override
+						protected void onClick() {
+							super.onClick();
+							GameScene.show(new WndOptions(
+									Icons.SHUFFLE.get(),
+									Messages.get(TalentsPane.class, "random_title"),
+									Messages.get(TalentsPane.class, "random_sure"),
+									Messages.get(TalentsPane.class, "random_yes"),
+									Messages.get(TalentsPane.class, "random_one"),
+									Messages.get(TalentsPane.class, "random_no")) {
+								@Override
+								protected void onSelect(int index) {
+									super.onSelect(index);
+									//safety check to ensure previous UI is still there
+									if (TalentTierPane.this.parent == null){
+										return;
+									}
+									if (index == 0 || index == 1){
+										while (Dungeon.hero.talentPointsAvailable(tier) > 0){
+											TalentButton button = Random.element(buttons);
+											if (Dungeon.hero.pointsInTalent(button.talent) < button.talent.maxPoints()){
+												button.upgradeTalent();
+												if (index == 1){
+													break;
+												}
+											}
+										};
+										setupStars();
+										TalentTierPane.this.layout();
+									}
+								}
+							});
+						};
+
+						@Override
+						public void update() {
+							if (Dungeon.hero.lvl >= 3 && Statistics.qualifiedForRandomVictoryBadge){
+								icon.tint(1, 1, 1, (float)Math.abs(Math.cos(1.5f*Math.PI*Game.timeTotal)/2f));
+							}
+							super.update();
+						}
+					};
+					add(random);
+				}
+			}
 
 			buttons = new ArrayList<>();
 			for (Talent talent : talents.keySet()){
-				TalentButton btn = new TalentButton(tier, talent, talents.get(talent), canUpgrade){
+				TalentButton btn = new TalentButton(tier, talent, talents.get(talent), mode){
 					@Override
 					public void upgradeTalent() {
 						super.upgradeTalent();
@@ -193,7 +255,7 @@ public class TalentsPane extends ScrollPane {
 				stars.clear();
 			}
 
-			int totStars = Talent.tierLevelThresholds[tier+1] - Talent.tierLevelThresholds[tier];
+			int totStars = Talent.tierLevelThresholds[tier+1] - Talent.tierLevelThresholds[tier] + Dungeon.hero.bonusTalentPoints(tier);
 			int openStars = Dungeon.hero.talentPointsAvailable(tier);
 			int usedStars = Dungeon.hero.talentPointsSpent(tier);
 			for (int i = 0; i < totStars; i++){
@@ -206,22 +268,43 @@ public class TalentsPane extends ScrollPane {
 					im.tint(0f, 0f, 0f, 0.9f);
 				}
 			}
+
+			if (random != null && openStars == 0){
+				random.killAndErase();
+				random.destroy();
+				random = null;
+			}
 		}
 
 		@Override
 		protected void layout() {
 			super.layout();
 
+			int regStars = Talent.tierLevelThresholds[tier+1] - Talent.tierLevelThresholds[tier];
+
 			float titleWidth = title.width();
-			titleWidth += 2 + stars.size()*6;
+			titleWidth += 2 + Math.min(stars.size(), regStars)*6;
 			title.setPos(x + (width - titleWidth)/2f, y);
 
 			float left = title.right() + 2;
+
+			float starTop = title.top();
+			if (regStars < stars.size()) starTop -= 2;
+
 			for (Image star : stars){
 				star.x = left;
-				star.y = title.top();
+				star.y = starTop;
 				PixelScene.align(star);
 				left += 6;
+				regStars--;
+				if (regStars == 0){
+					starTop += 6;
+					left = title.right() + 2;
+				}
+			}
+
+			if (random != null){
+				random.setRect(width - 16, y-2, 16, 14);
 			}
 
 			float gap = (width - buttons.size()*TalentButton.WIDTH)/(buttons.size()+1);

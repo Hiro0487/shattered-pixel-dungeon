@@ -1,19 +1,45 @@
 # Shattered Pixel Dungeon
 
-A Roguelike RPG, with randomly generated levels, items, enemies, and traps! Based on the [source code of Pixel Dungeon](https://github.com/00-Evan/pixel-dungeon-gradle), by [Watabou](https://www.watabou.ru).
+[Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/) is an open-source traditional roguelike dungeon crawler with randomized levels and enemies, and hundreds of items to collect and use. It's based on the [source code of Pixel Dungeon](https://github.com/00-Evan/pixel-dungeon-gradle), by [Watabou](https://watabou.itch.io/).
 
-Shattered Pixel Dungeon currently compiles for Android and desktop platforms. It is available from [GitHub](https://github.com/00-Evan/shattered-pixel-dungeon/releases), [Google Play](https://play.google.com/store/apps/details?id=com.shatteredpixel.shatteredpixeldungeon), [Amazon](https://www.amazon.com/Shattered-Pixel-Dungeon/dp/B00OH2C21M), and [F-Droid](https://f-droid.org/repository/browse/?fdid=com.shatteredpixel.shatteredpixeldungeon).
+Shattered Pixel Dungeon currently compiles for Android, iOS, and Desktop platforms. You can find official releases of the game on:
 
-If you like this game, please consider [supporting me on Patreon](https://www.patreon.com/ShatteredPixel)!
+[![Get it on Google Play](https://shatteredpixel.com/assets/images/badges/gplay.png)](https://play.google.com/store/apps/details?id=com.shatteredpixel.shatteredpixeldungeon)
+[![Download on the App Store](https://shatteredpixel.com/assets/images/badges/appstore.png)](https://apps.apple.com/app/shattered-pixel-dungeon/id1563121109)
+[![Steam](https://shatteredpixel.com/assets/images/badges/steam.png)](https://store.steampowered.com/app/1769170/Shattered_Pixel_Dungeon/)<br>
+[![GOG.com](https://shatteredpixel.com/assets/images/badges/gog.png)](https://www.gog.com/game/shattered_pixel_dungeon)
+[![Itch.io](https://shatteredpixel.com/assets/images/badges/itch.png)](https://shattered-pixel.itch.io/shattered-pixel-dungeon)
+[![Github Releases](https://shatteredpixel.com/assets/images/badges/github.png)](https://github.com/00-Evan/shattered-pixel-dungeon/releases)
 
-There is an official blog for this project at [ShatteredPixel.com](http://www.shatteredpixel.com).
+- If you like this game, please consider [supporting me on Patreon](https://www.patreon.com/ShatteredPixel)!
+- There is an official blog for this project at [ShatteredPixel.com](https://www.shatteredpixel.com/blog/).
+- The game also has a translation project hosted on [Transifex](https://explore.transifex.com/shattered-pixel/shattered-pixel-dungeon/).
 
-The game also has a translation project hosted on [Transifex](https://www.transifex.com/shattered-pixel/shattered-pixel-dungeon/).
+## Notes for Developers:
 
-Note that **this repository does not accept pull requests!** The code here is provided in hopes that others may find it useful for their own projects, not to allow community contribution. Issue reports of all kinds (bug reports, feature requests, etc.) are welcome.
+(Last Updated November 2026)
+
+### Contributing
+
+Thank you for the interest, but **this repository does not accept pull requests!** The code here is provided in hopes that others may find it useful for their own projects, not to allow community contribution. 
+
+Issue reports of all kinds (bug reports, feature requests, etc.) are welcome.
+
+### Use of Generative AI
+
+Shattered Pixel Dungeon is made by humans (me, I'm the human), for humans. Generative AI in its current form is privately owned technology built on mass-theft, which is actively attempting to replace the very people it has stolen from. **This project does not use genAI/LLMs in ANY way.**
+
+If you are considering using genAI when making your own Pixel Dungeon version, **DON'T**. If you do use AI, do not message me asking for help, advice, permission, etc. I don't want anything to do with you.
+
+### Documentation
 
 If you'd like to work with the code, you can find the following guides in `/docs`:
-- [Compiling for Android.](docs/getting-started-android.md)
-    - **[If you plan to distribute on Google Play please read the end of this guide.](docs/getting-started-android.md#distributing-your-apk)**
-- [Compiling for desktop platforms.](docs/getting-started-desktop.md)
-- [Recommended changes for making your own mod.](docs/recommended-changes.md)
+- [Quick Setup (desktop only)](docs/quick-setup.md)
+- [Getting Started](docs/getting-started.md)
+  - [Compiling for Android](docs/compiling-for-android.md)
+  - [Compiling for Desktop Platforms](docs/compiling-for-desktop.md)
+  - [Compiling for iOS](docs/compiling-for-ios.md)
+- [Recommended changes for making your own version](docs/recommended-changes.md)
+  - **This section has important details If you plan to distribute your PD version on storefronts like Google Play!**
+
+Please also feel free to message me if you'd like any help/advice working with the code, or have suggestions for other things you'd like to see explained here! I am actively trying to make Shattered's codebase easier for humans (not AI) to work with, and so I hope to expand these docs soon.

@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -67,6 +67,10 @@ public class ArcaneArmor extends Buff {
 			spend(time - cooldown() - 1);
 		}
 	}
+
+	public void delay( float value ){
+		spend(value);
+	}
 	
 	@Override
 	public int icon() {
@@ -86,10 +90,10 @@ public class ArcaneArmor extends Buff {
 		}
 		return 0;
 	}
-	
+
 	@Override
-	public String toString() {
-		return Messages.get(this, "name");
+	public String iconTextDisplay() {
+		return Integer.toString(level);
 	}
 	
 	@Override

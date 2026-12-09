@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,39 +21,76 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.items.rings;
 
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
-
-import java.text.DecimalFormat;
 
 public class RingOfSharpshooting extends Ring {
 
 	{
 		icon = ItemSpriteSheet.Icons.RING_SHARPSHOOT;
+		buffClass = Aim.class;
 	}
 
-	public String statsInfo() {
-		if (isIdentified()){
-			return Messages.get(this, "stats", soloBuffedBonus(), new DecimalFormat("#.##").format(100f * (Math.pow(1.2, soloBonus()) - 1f)));
-		} else {
-			return Messages.get(this, "typical_stats", 1, new DecimalFormat("#.##").format(20f));
-		}
+	//1 extra thrown weapon lvl of damage per level. Scales linearly!
+	private static final float LVL_FACTOR = 1f;
+
+	public static int levelDamageBonus( int bonus ){
+		return (int) (LVL_FACTOR*bonus);
 	}
-	
+
+	public static int levelDamageBonus( Char target ){
+		return levelDamageBonus(getBuffedBonus(target, Aim.class));
+	}
+
+	//25% extra thrown weapon durability per level
+	private static final float DUR_FACTOR = 1.25f;
+
+	public static float durabilityMultiplier( int bonus ){
+		return (float)(Math.pow(DUR_FACTOR, bonus));
+	}
+
+	public static float durabilityMultiplier( Char target ){
+		return durabilityMultiplier(getBonus(target, Aim.class));
+	}
+
 	@Override
 	protected RingBuff buff( ) {
 		return new Aim();
 	}
-	
-	public static int levelDamageBonus( Char target ){
-		return getBuffedBonus(target, RingOfSharpshooting.Aim.class);
-	}
-	
-	public static float durabilityMultiplier( Char target ){
-		return (float)(Math.pow(1.2, getBonus(target, Aim.class)));
+
+	public class Aim extends RingBuff {}
+
+	@Override
+	public String statsInfo() {
+		if (isIdentified()){
+			String info = Messages.get(this, "stats",
+					levelDamageBonus(soloBonus()),
+					Messages.decimalFormat("#.##", 100f * (durabilityMultiplier(soloBuffedBonus()) - 1f)));
+
+			if (isEquipped(Dungeon.hero) && soloBuffedBonus() != combinedBuffedBonus(Dungeon.hero)){
+				info += "\n\n" + Messages.get(this, "combined_stats",
+						levelDamageBonus(getBonus(Dungeon.hero, RingOfMight.Might.class)),
+						Messages.decimalFormat("#.##", 100f * (durabilityMultiplier(combinedBuffedBonus(Dungeon.hero)) - 1f)));
+			}
+			return info;
+		} else {
+			return Messages.get(this, "typical_stats",
+					levelDamageBonus(1),
+					Messages.decimalFormat("#.##", 100*(durabilityMultiplier(1)-1f)));
+		}
 	}
 
-	public class Aim extends RingBuff {
+	@Override
+	public String upgradeStat1(int level) {
+		if (cursed && cursedKnown) level = Math.min(-1, level-3);
+		return Integer.toString(levelDamageBonus(level+1));
+	}
+
+	@Override
+	public String upgradeStat2(int level) {
+		if (cursed && cursedKnown) level = Math.min(-1, level-3);
+		return Messages.decimalFormat("#.##", 100f * (durabilityMultiplier(level+1)-1f)) + "%";
 	}
 }

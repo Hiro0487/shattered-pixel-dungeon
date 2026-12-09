@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,9 +25,8 @@ import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.Ratmogrify;
+import com.shatteredpixel.shatteredpixeldungeon.utils.Holiday;
 import com.watabou.noosa.TextureFilm;
-
-import java.util.Calendar;
 
 public class RatKingSprite extends MobSprite {
 
@@ -41,21 +40,31 @@ public class RatKingSprite extends MobSprite {
 
 	public void resetAnims(){
 
-		final Calendar calendar = Calendar.getInstance();
-		//once a year the rat king feels a bit festive!
-		festive = (calendar.get(Calendar.MONTH) == Calendar.DECEMBER
-				&& calendar.get(Calendar.WEEK_OF_MONTH) > 2);
+		int height = 16;
 
-		int c = festive ? 8 : 0;
+		int c;
+		switch (Holiday.getCurrentHoliday()){
+			default:
+				c = 0;
+				break;
+			case APRIL_FOOLS:
+				height = 17;
+				c = 16;
+				break;
+			case WINTER_HOLIDAYS:
+				height = 17;
+				c = 24;
+				break;
+		}
 
 		if (Dungeon.hero != null && Dungeon.hero.armorAbility instanceof Ratmogrify){
-			c += 16;
-			if (parent != null) aura(0xFFFF00);
+			c = 8;
+			if (parent != null) aura(0xFFFF00, 5);
 		}
 
 		texture( Assets.Sprites.RATKING );
 
-		TextureFilm frames = new TextureFilm( texture, 16, 17 );
+		TextureFilm frames = new TextureFilm( texture, 16, height );
 
 		idle = new Animation( 2, true );
 		idle.frames( frames, c+0, c+0, c+0, c+1 );
@@ -78,7 +87,7 @@ public class RatKingSprite extends MobSprite {
 	public void link(Char ch) {
 		super.link(ch);
 		if (Dungeon.hero != null && Dungeon.hero.armorAbility instanceof Ratmogrify){
-			aura(0xFFFF00);
+			aura(0xFFFF00, 5);
 		}
 	}
 }

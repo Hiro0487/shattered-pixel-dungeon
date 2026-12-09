@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -50,8 +50,10 @@ public class Camera extends Gizmo {
 	int screenHeight;
 	
 	public float[] matrix;
-	
+
+	public PointF edgeScroll;
 	public PointF scroll;
+	public PointF centerOffset;
 	
 	private float shakeMagX		= 10f;
 	private float shakeMagY		= 10f;
@@ -120,8 +122,10 @@ public class Camera extends Gizmo {
 		
 		screenWidth = (int)(width * zoom);
 		screenHeight = (int)(height * zoom);
-		
+
+		edgeScroll = new PointF();
 		scroll = new PointF();
+		centerOffset = new PointF();
 		
 		matrix = new float[16];
 		Matrix.setIdentity( matrix );
@@ -132,22 +136,25 @@ public class Camera extends Gizmo {
 		panIntensity = 0f;
 	}
 	
-	public void zoom( float value ) {
+	public synchronized void zoom( float value ) {
 		zoom( value,
-			scroll.x + width / 2,
-			scroll.y + height / 2 );
+			scroll.x + width / 2f,
+			scroll.y + height / 2f );
 	}
 	
-	public void zoom( float value, float fx, float fy ) {
-		
+	public synchronized void zoom( float value, float fx, float fy ) {
+
+		PointF offsetAdjust = centerOffset.clone();
+		centerOffset.scale(zoom).invScale(value);
+
 		zoom = value;
 		width = (int)(screenWidth / zoom);
 		height = (int)(screenHeight / zoom);
 		
-		snapTo( fx, fy );
+		snapTo( fx - offsetAdjust.x, fy - offsetAdjust.y );
 	}
 	
-	public void resize( int width, int height ) {
+	public synchronized void resize( int width, int height ) {
 		this.width = width;
 		this.height = height;
 		screenWidth = (int)(width * zoom);
@@ -155,27 +162,55 @@ public class Camera extends Gizmo {
 	}
 	
 	Visual followTarget = null;
-	PointF panTarget;
+	PointF panTarget = new PointF();
 	//camera moves at a speed such that it will pan to its current target in 1/intensity seconds
 	//keep in mind though that this speed is constantly decreasing, so actual pan time is higher
 	float panIntensity = 0f;
+
+	//what percentage of the screen to ignore when follow panning.
+	// 0% means always keep in the center, 50% would mean pan until target is within center 50% of screen
+	float followDeadzone = 0f;
 	
 	@Override
-	public void update() {
+	public synchronized void update() {
 		super.update();
-		
-		if (followTarget != null){
-			panTarget = followTarget.center();
+
+		float deadX = 0;
+		float deadY = 0;
+		if (followTarget != null && followTarget.visible){
+			//manually assign here to avoid an allocation from sprite.center()
+			panTarget.x = followTarget.x + followTarget.width()/2;
+			panTarget.y = followTarget.y + followTarget.height()/2;
+			panTarget.offset(centerOffset);
+			deadX = width * followDeadzone /2f;
+			deadY = height * followDeadzone /2f;
 		}
 		
 		if (panIntensity > 0f){
-			PointF panMove = new PointF();
-			panMove.x = panTarget.x - (scroll.x + width/2f);
-			panMove.y = panTarget.y - (scroll.y + height/2f);
-			
-			panMove.scale(Math.min(1f, Game.elapsed * panIntensity));
-			
-			scroll.offset(panMove);
+
+			float panX = panTarget.x - (scroll.x + width/2f);
+			float panY = panTarget.y - (scroll.y + height/2f);
+
+			if (panX > deadX){
+				panX -= deadX;
+			} else if (panX < -deadX){
+				panX += deadX;
+			} else {
+				panX = 0;
+			}
+
+			if (panY > deadY){
+				panY -= deadY;
+			} else if (panY < -deadY){
+				panY += deadY;
+			} else {
+				panY = 0;
+			}
+
+			panX *= Math.min(1f, Game.elapsed * panIntensity);
+			panY *= Math.min(1f, Game.elapsed * panIntensity);
+
+			scroll.offset(panX, panY);
 		}
 		
 		if ((shakeTime -= Game.elapsed) > 0) {
@@ -198,13 +233,23 @@ public class Camera extends Gizmo {
 		return x >= this.x && y >= this.y && x < this.x + screenWidth && y < this.y + screenHeight;
 	}
 	
-	public void shift( PointF point ){
+	public synchronized void shift( PointF point ){
 		scroll.offset(point);
 		panIntensity = 0f;
 	}
+
+	public synchronized void setCenterOffset( float x, float y ){
+		scroll.x    += x - centerOffset.x;
+		scroll.y    += y - centerOffset.y;
+		if (panTarget != null) {
+			panTarget.x += x - centerOffset.x;
+			panTarget.y += y - centerOffset.y;
+		}
+		centerOffset.set(x, y);
+	}
 	
-	public void snapTo(float x, float y ) {
-		scroll.set( x - width / 2, y - height / 2 );
+	public synchronized void snapTo(float x, float y ) {
+		scroll.set( x - width / 2f, y - height / 2f ).offset(centerOffset);
 		panIntensity = 0f;
 		followTarget = null;
 	}
@@ -213,15 +258,23 @@ public class Camera extends Gizmo {
 		snapTo( point.x, point.y );
 	}
 	
-	public void panTo( PointF dst, float intensity ){
-		panTarget = dst;
+	public synchronized void panTo( PointF dst, float intensity ){
+		panTarget = dst.offset(centerOffset);
 		panIntensity = intensity;
 		followTarget = null;
 	}
 	
-	public void panFollow(Visual target, float intensity ){
+	public synchronized void panFollow(Visual target, float intensity ){
 		followTarget = target;
 		panIntensity = intensity;
+	}
+
+	public synchronized Visual followTarget(){
+		return followTarget;
+	}
+
+	public synchronized void setFollowDeadzone( float deadzone ){
+		followDeadzone = deadzone;
 	}
 	
 	public PointF screenToCamera( int x, int y ) {
@@ -261,7 +314,7 @@ public class Camera extends Gizmo {
 		
 	}
 	
-	public void shake( float magnitude, float duration ) {
+	public synchronized void shake( float magnitude, float duration ) {
 		shakeMagX = shakeMagY = magnitude;
 		shakeTime = shakeDuration = duration;
 	}

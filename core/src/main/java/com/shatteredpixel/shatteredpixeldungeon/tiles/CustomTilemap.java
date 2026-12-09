@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,8 +22,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.tiles;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.watabou.noosa.Image;
-import com.watabou.noosa.NoosaScript;
 import com.watabou.noosa.TextureFilm;
 import com.watabou.noosa.Tilemap;
 import com.watabou.utils.Bundlable;
@@ -40,7 +40,11 @@ public abstract class CustomTilemap implements Bundlable {
 	protected Tilemap vis = null;
 
 	public void pos(int pos) {
-		pos( pos%Dungeon.level.width(), pos/Dungeon.level.width() );
+		pos( pos, Dungeon.level );
+	}
+
+	public void pos(int pos, Level level) {
+		pos( pos%level.width(), pos/level.width() );
 	}
 
 	public void pos(int tileX, int tileY){
@@ -84,15 +88,41 @@ public abstract class CustomTilemap implements Bundlable {
 	public Tilemap create(){
 		if (vis != null && vis.alive) vis.killAndErase();
 		vis = new Tilemap(texture, new TextureFilm( texture, SIZE, SIZE )){
+
 			@Override
-			protected NoosaScript script() {
-				//allow lighting for custom tilemaps
-				return NoosaScript.get();
+			public synchronized void updateMap() {
+				updateAll(data);
+				super.updateMap();
+			}
+
+			@Override
+			public synchronized void updateMapCell(int cell) {
+				int custX = cell % Dungeon.level.width() - tileX;
+				int custY = cell / Dungeon.level.width() - tileY;
+				if (custX >= 0 && custY >= 0
+						&& custX < tileW && custY < tileH) {
+					if (updateCell(cell, data)) {
+						super.updateMap(); //for now we update the whole map if something was changed
+					}
+				}
 			}
 		};
 		vis.x = tileX*SIZE;
 		vis.y = tileY*SIZE;
 		return vis;
+	}
+
+	protected boolean updateCell(int cell, int[] data){
+		return false; //do nothing by default, returns true if something was changed
+	}
+
+	protected void updateAll(int[] data){
+		//do nothing by default
+	}
+
+	//TODO we need broader support for being able to alter terrain on custom tilemaps, this is a bit of a bandaid for DK fight changes atm.
+	public boolean allowWater(int tileX, int tileY){
+		return image(tileX, tileY) == null;
 	}
 
 	//x and y here are the coordinates tapped within the tile visual

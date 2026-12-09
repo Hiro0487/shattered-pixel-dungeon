@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,9 +29,10 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Light;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Pushing;
-import com.shatteredpixel.shatteredpixeldungeon.effects.TargetedCell;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.Ballistica;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.RipperSprite;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.noosa.audio.Sample;
@@ -83,7 +84,7 @@ public class RipperDemon extends Mob {
 
 	@Override
 	public int drRoll() {
-		return Random.NormalIntRange(0, 4);
+		return super.drRoll() + Random.NormalIntRange(0, 4);
 	}
 
 	private static final String LAST_ENEMY_POS = "last_enemy_pos";
@@ -110,6 +111,10 @@ public class RipperDemon extends Mob {
 
 	@Override
 	protected boolean act() {
+		if (state == WANDERING){
+			leapPos = -1;
+		}
+
 		AiState lastState = state;
 		boolean result = super.act();
 		if (paralysed <= 0) leapCooldown --;
@@ -129,6 +134,7 @@ public class RipperDemon extends Mob {
 	private int leapPos = -1;
 	private float leapCooldown = 0;
 
+	//FIXME a LOT of copypasta here =S
 	public class Hunting extends Mob.Hunting {
 
 		@Override
@@ -137,13 +143,14 @@ public class RipperDemon extends Mob {
 			if (leapPos != -1){
 
 				leapCooldown = Random.NormalIntRange(2, 4);
-				Ballistica b = new Ballistica(pos, leapPos, Ballistica.STOP_TARGET | Ballistica.STOP_SOLID);
 
-				//check if leap pos is not obstructed by terrain
-				if (rooted || b.collisionPos != leapPos){
+				if (rooted){
 					leapPos = -1;
 					return true;
 				}
+
+				Ballistica b = new Ballistica(pos, leapPos, Ballistica.STOP_TARGET | Ballistica.STOP_SOLID);
+				leapPos = b.collisionPos;
 
 				final Char leapVictim = Actor.findChar(leapPos);
 				final int endPos;
@@ -151,12 +158,23 @@ public class RipperDemon extends Mob {
 				//ensure there is somewhere to land after leaping
 				if (leapVictim != null){
 					int bouncepos = -1;
+					//attempt to bounce in free passable space
 					for (int i : PathFinder.NEIGHBOURS8){
 						if ((bouncepos == -1 || Dungeon.level.trueDistance(pos, leapPos+i) < Dungeon.level.trueDistance(pos, bouncepos))
 								&& Actor.findChar(leapPos+i) == null && Dungeon.level.passable[leapPos+i]){
 							bouncepos = leapPos+i;
 						}
 					}
+					//try again, allowing a bounce into any non-solid terrain
+					if (bouncepos == -1){
+						for (int i : PathFinder.NEIGHBOURS8){
+							if ((bouncepos == -1 || Dungeon.level.trueDistance(pos, leapPos+i) < Dungeon.level.trueDistance(pos, bouncepos))
+									&& Actor.findChar(leapPos+i) == null && !Dungeon.level.solid[leapPos+i]){
+								bouncepos = leapPos+i;
+							}
+						}
+					}
+					//if no valid position, cancel the leap
 					if (bouncepos == -1) {
 						leapPos = -1;
 						return true;
@@ -174,13 +192,18 @@ public class RipperDemon extends Mob {
 					public void call() {
 
 						if (leapVictim != null && alignment != leapVictim.alignment){
-							Buff.affect(leapVictim, Bleeding.class).set(0.75f*damageRoll());
-							leapVictim.sprite.flash();
-							Sample.INSTANCE.play(Assets.Sounds.HIT);
+							if (hit(RipperDemon.this, leapVictim, Char.INFINITE_ACCURACY, false)) {
+								Buff.affect(leapVictim, Bleeding.class).set(0.75f * damageRoll());
+								leapVictim.sprite.flash();
+								Sample.INSTANCE.play(Assets.Sounds.HIT);
+							} else {
+								leapVictim.sprite.showStatus( CharSprite.NEUTRAL, leapVictim.defenseVerb() );
+								Sample.INSTANCE.play(Assets.Sounds.MISS);
+							}
 						}
 
 						if (endPos != leapPos){
-							Actor.addDelayed(new Pushing(RipperDemon.this, leapPos, endPos), -1);
+							Actor.add(new Pushing(RipperDemon.this, leapPos, endPos));
 						}
 
 						pos = endPos;
@@ -196,15 +219,25 @@ public class RipperDemon extends Mob {
 			enemySeen = enemyInFOV;
 			if (enemyInFOV && !isCharmedBy( enemy ) && canAttack( enemy )) {
 
+				recentlyAttackedBy.clear();
+				target = enemy.pos;
 				return doAttack( enemy );
 
 			} else {
 
+				//if we cannot attack our target, but were hit by something else that
+				// is visible and attackable or closer, swap targets
+				if (handleRecentAttackers()){
+					return act( true, justAlerted );
+				}
+
 				if (enemyInFOV) {
 					target = enemy.pos;
 				} else if (enemy == null) {
+					sprite.showLost();
 					state = WANDERING;
-					target = Dungeon.level.randomDestination( RipperDemon.this );
+					target = ((Mob.Wandering)WANDERING).randomDestination();
+					spend( TICK );
 					return true;
 				}
 
@@ -233,10 +266,11 @@ public class RipperDemon extends Mob {
 						//get ready to leap
 						leapPos = targetPos;
 						//don't want to overly punish players with slow move or attack speed
-						spend(GameMath.gate(TICK, enemy.cooldown(), 3*TICK));
+						float delay = GameMath.gate(attackDelay(), (int)Math.ceil(enemy.cooldown()), 3*attackDelay());
+						spend(delay);
 						if (Dungeon.level.heroFOV[pos] || Dungeon.level.heroFOV[leapPos]){
 							GLog.w(Messages.get(RipperDemon.this, "leap"));
-							sprite.parent.addToBack(new TargetedCell(leapPos, 0xFF0000));
+							GameScene.targetedCell(leapPos, delay);
 							((RipperSprite)sprite).leapPrep( leapPos );
 							Dungeon.hero.interrupt();
 						}

@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,20 +21,21 @@
 
 package com.watabou.noosa;
 
-import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.controllers.Controllers;
 import com.badlogic.gdx.graphics.glutils.GLVersion;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.watabou.glscripts.Script;
 import com.watabou.gltextures.TextureCache;
 import com.watabou.glwrap.Blending;
 import com.watabou.glwrap.Vertexbuffer;
+import com.watabou.input.ControllerHandler;
 import com.watabou.input.InputHandler;
-import com.watabou.input.PointerEvent;
 import com.watabou.noosa.audio.Music;
 import com.watabou.noosa.audio.Sample;
 import com.watabou.utils.Callback;
+import com.watabou.utils.DeviceCompat;
 import com.watabou.utils.PlatformSupport;
 import com.watabou.utils.Reflection;
 
@@ -44,15 +45,11 @@ import java.io.StringWriter;
 public class Game implements ApplicationListener {
 
 	public static Game instance;
-
-	//actual size of the display
-	public static int dispWidth;
-	public static int dispHeight;
 	
 	// Size of the EGL surface view
 	public static int width;
 	public static int height;
-	
+
 	// Density: mdpi=1, hdpi=1.5, xhdpi=2...
 	public static float density = 1;
 	
@@ -74,8 +71,8 @@ public class Game implements ApplicationListener {
 	public static float elapsed = 0f;
 	public static float timeTotal = 0f;
 	public static long realTime = 0;
-	
-	protected static InputHandler inputHandler;
+
+	public static InputHandler inputHandler;
 	
 	public static PlatformSupport platform;
 	
@@ -85,25 +82,38 @@ public class Game implements ApplicationListener {
 		instance = this;
 		this.platform = platform;
 	}
-
-	//FIXME this is a temporary workaround to improve start times on android (first frame is 'cheated' and only renders a black screen)
-	//this is partly to improve stats on google play, and partly to try and diagnose what the cause of slow loading times is
-	//ultimately once the cause is found it should be fixed and this should no longer be needed
-	private boolean justResumed = true;
 	
 	@Override
 	public void create() {
 		density = Gdx.graphics.getDensity();
-		dispHeight = Gdx.graphics.getDisplayMode().height;
-		dispWidth = Gdx.graphics.getDisplayMode().width;
-		
+		if (density == Float.POSITIVE_INFINITY){
+			density = 100f / 160f; //assume 100PPI if density can't be found
+		} else if (DeviceCompat.isDesktop()) {
+			int dispWidth = Gdx.graphics.getDisplayMode().width;
+			int dispHeight = Gdx.graphics.getDisplayMode().height;
+			float reportedWidth = dispWidth / Gdx.graphics.getPpiX();
+			float reportedHeight = dispHeight / Gdx.graphics.getPpiY();
+
+			//this exists because Steam deck reports its display size as 4"x6.3" for some reason
+			// as if in portrait, instead of 6.3"x4". This results in incorrect PPI measurements.
+			// So we check that the orientation of the resolution and the display dimensions match.
+			// If they don't, re-calculate density assuming reported dimensions are flipped.
+			if (dispWidth > dispHeight != reportedWidth > reportedHeight){
+				float realPpiX = dispWidth / reportedHeight;
+				density = realPpiX / 160f;
+			}
+		}
+
 		inputHandler = new InputHandler( Gdx.input );
-		
+		if (ControllerHandler.controllersSupported()){
+			Controllers.addListener(new ControllerHandler());
+		}
+
 		//refreshes texture and vertex data stored on the gpu
 		versionContextRef = Gdx.graphics.getGLVersion();
 		Blending.useDefault();
 		TextureCache.reload();
-		Vertexbuffer.refreshAllBuffers();
+		Vertexbuffer.reload();
 	}
 
 	private GLVersion versionContextRef;
@@ -120,24 +130,22 @@ public class Game implements ApplicationListener {
 			versionContextRef = Gdx.graphics.getGLVersion();
 			Blending.useDefault();
 			TextureCache.reload();
-			Vertexbuffer.refreshAllBuffers();
+			Vertexbuffer.reload();
 		}
-		
+
 		if (height != Game.height || width != Game.width) {
-			
+
 			Game.width = width;
 			Game.height = height;
-			
-			//TODO might be better to put this in platform support
-			if (Gdx.app.getType() != Application.ApplicationType.Android){
-				Game.dispWidth = Game.width;
-				Game.dispHeight = Game.height;
-			}
 			
 			resetScene();
 		}
 	}
-	
+
+	//justResumed is a bit of a hack to improve start time metrics on Android,
+	// as texture refreshing leads to slow warm starts. TODO would be nice to fix this properly
+	private boolean justResumed = true;
+
 	@Override
 	public void render() {
 		//prevents weird rare cases where the app is running twice
@@ -147,13 +155,11 @@ public class Game implements ApplicationListener {
 		}
 
 		if (justResumed){
-			Gdx.gl.glClear(Gdx.gl.GL_COLOR_BUFFER_BIT);
 			justResumed = false;
-			return;
+			if (DeviceCompat.isAndroid()) return;
 		}
 
 		NoosaScript.get().resetCamera();
-		NoosaScriptNoLighting.get().resetCamera();
 		Gdx.gl.glDisable(Gdx.gl.GL_SCISSOR_TEST);
 		Gdx.gl.glClear(Gdx.gl.GL_COLOR_BUFFER_BIT);
 		draw();
@@ -165,8 +171,6 @@ public class Game implements ApplicationListener {
 	
 	@Override
 	public void pause() {
-		PointerEvent.clearPointerEvents();
-		
 		if (scene != null) {
 			scene.onPause();
 		}
@@ -191,7 +195,7 @@ public class Game implements ApplicationListener {
 		}
 		
 		sceneClass = null;
-		Music.INSTANCE.stop();
+		Music.INSTANCE.reset();
 		Sample.INSTANCE.reset();
 	}
 	
@@ -216,6 +220,10 @@ public class Game implements ApplicationListener {
 	
 	public static Scene scene() {
 		return instance.scene;
+	}
+
+	public static boolean switchingScene() {
+		return instance.requestedReset;
 	}
 	
 	protected void step() {
@@ -244,6 +252,8 @@ public class Game implements ApplicationListener {
 		if (scene != null) {
 			scene.destroy();
 		}
+		//clear any leftover vertex buffers
+		Vertexbuffer.clear();
 		scene = requestedScene;
 		if (onChange != null) onChange.beforeCreate();
 		scene.create();
@@ -256,20 +266,23 @@ public class Game implements ApplicationListener {
 	}
 
 	protected void update() {
-		Game.elapsed = Game.timeScale * Gdx.graphics.getDeltaTime();
+		//game will not process more than 200ms of graphics time per frame
+		float frameDelta = Math.min(0.2f, Gdx.graphics.getDeltaTime());
+		Game.elapsed = Game.timeScale * frameDelta;
 		Game.timeTotal += Game.elapsed;
 		
 		Game.realTime = TimeUtils.millis();
 
 		inputHandler.processAllEvents();
 
+		Music.INSTANCE.update();
 		Sample.INSTANCE.update();
 		scene.update();
 		Camera.updateAll();
 	}
 	
 	public static void reportException( Throwable tr ) {
-		if (instance != null) {
+		if (instance != null && Gdx.app != null) {
 			instance.logException(tr);
 		} else {
 			//fallback if error happened in initialization
@@ -299,7 +312,9 @@ public class Game implements ApplicationListener {
 	}
 	
 	public static void vibrate( int milliseconds ) {
-		Gdx.input.vibrate(milliseconds);
+		if (platform.supportsVibration()) {
+			platform.vibrate(milliseconds);
+		}
 	}
 
 	public interface SceneChangeCallback{

@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,23 +21,29 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.actors.mobs;
 
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Adrenaline;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
-import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ChampionEnemy;
-import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Corruption;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Beam;
+import com.shatteredpixel.shatteredpixeldungeon.effects.FloatingText;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Pushing;
-import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfTeleportation;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.NecromancerSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.SkeletonSprite;
+import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.watabou.noosa.audio.Sample;
+import com.watabou.utils.BArray;
 import com.watabou.utils.Bundle;
+import com.watabou.utils.Callback;
 import com.watabou.utils.PathFinder;
 import com.watabou.utils.Random;
 
@@ -52,8 +58,8 @@ public class Necromancer extends Mob {
 		EXP = 7;
 		maxLvl = 14;
 		
-		loot = new PotionOfHealing();
-		lootChance = 0.2f; //see createloot
+		loot = PotionOfHealing.class;
+		lootChance = 0.2f; //see lootChance()
 		
 		properties.add(Property.UNDEAD);
 		
@@ -63,7 +69,7 @@ public class Necromancer extends Mob {
 	public boolean summoning = false;
 	public int summoningPos = -1;
 	
-	private boolean firstSummon = true;
+	protected boolean firstSummon = true;
 	
 	private NecroSkeleton mySkeleton;
 	private int storedSkeletonID = -1;
@@ -76,20 +82,29 @@ public class Necromancer extends Mob {
 		}
 		return super.act();
 	}
-	
+
+	@Override
+	public void aggro(Char ch) {
+		super.aggro(ch);
+		if (mySkeleton != null && mySkeleton.isAlive()
+				&& Dungeon.level.mobs.contains(mySkeleton)
+				&& mySkeleton.alignment == alignment){
+			mySkeleton.aggro(ch);
+		}
+	}
+
 	@Override
 	public int drRoll() {
-		return Random.NormalIntRange(0, 5);
+		return super.drRoll() + Random.NormalIntRange(0, 5);
 	}
 	
 	@Override
-	public void rollToDropLoot() {
-		lootChance *= ((6f - Dungeon.LimitedDrops.NECRO_HP.count) / 6f);
-		super.rollToDropLoot();
+	public float lootChance() {
+		return super.lootChance() * ((6f - Dungeon.LimitedDrops.NECRO_HP.count) / 6f);
 	}
 	
 	@Override
-	protected Item createLoot(){
+	public Item createLoot(){
 		Dungeon.LimitedDrops.NECRO_HP.count++;
 		return super.createLoot();
 	}
@@ -104,7 +119,7 @@ public class Necromancer extends Mob {
 			}
 		}
 		
-		if (mySkeleton != null && mySkeleton.isAlive()){
+		if (mySkeleton != null && mySkeleton.isAlive() && mySkeleton.alignment == alignment){
 			mySkeleton.die(null);
 		}
 		
@@ -131,6 +146,8 @@ public class Necromancer extends Mob {
 		}
 		if (mySkeleton != null){
 			bundle.put( MY_SKELETON, mySkeleton.id() );
+		} else if (storedSkeletonID != -1){
+			bundle.put( MY_SKELETON, storedSkeletonID );
 		}
 	}
 	
@@ -157,16 +174,20 @@ public class Necromancer extends Mob {
 
 			if (sprite.visible || mySkeleton.sprite.visible) {
 				sprite.parent.add(new Beam.HealthRay(sprite.center(), mySkeleton.sprite.center()));
+				Sample.INSTANCE.play( Assets.Sounds.RAY );
 			}
 			
-			mySkeleton.HP = Math.min(mySkeleton.HP + 5, mySkeleton.HT);
-			if (mySkeleton.sprite.visible) mySkeleton.sprite.emitter().burst( Speck.factory( Speck.HEALING ), 1 );
+			mySkeleton.HP = Math.min(mySkeleton.HP + mySkeleton.HT/5, mySkeleton.HT);
+			if (mySkeleton.sprite.visible) {
+				mySkeleton.sprite.showStatusWithIcon( CharSprite.POSITIVE, Integer.toString( mySkeleton.HT/5 ), FloatingText.HEALING );
+			}
 			
 		//otherwise give it adrenaline
 		} else if (mySkeleton.buff(Adrenaline.class) == null) {
 
 			if (sprite.visible || mySkeleton.sprite.visible) {
 				sprite.parent.add(new Beam.HealthRay(sprite.center(), mySkeleton.sprite.center()));
+				Sample.INSTANCE.play( Assets.Sounds.RAY );
 			}
 			
 			Buff.affect(mySkeleton, Adrenaline.class, 3f);
@@ -174,12 +195,83 @@ public class Necromancer extends Mob {
 		
 		next();
 	}
+
+	public void summonMinion(){
+		Char existing = Actor.findChar(summoningPos);
+		if ((existing != null && existing != mySkeleton) || !Dungeon.level.passable[summoningPos]) {
+
+			int pushPos = pos;
+			for (int c : PathFinder.NEIGHBOURS8) {
+				if (Actor.findChar(summoningPos + c) == null
+						&& Dungeon.level.passable[summoningPos + c]
+						&& (Dungeon.level.openSpace[summoningPos + c] || !hasProp(Actor.findChar(summoningPos), Property.LARGE))
+						&& Dungeon.level.trueDistance(pos, summoningPos + c) > Dungeon.level.trueDistance(pos, pushPos)) {
+					pushPos = summoningPos + c;
+				}
+			}
+
+			//push enemy, or wait a turn if there is no valid pushing position
+			if (pushPos != pos) {
+
+				Char ch = Actor.findChar(summoningPos);
+				//no push if char is immovable, move our skeleton instead
+				if (ch == null || Char.hasProp(ch, Property.IMMOVABLE)){
+					summoningPos = pushPos;
+				} else {
+					Actor.add(new Pushing(ch, ch.pos, pushPos));
+
+					ch.pos = pushPos;
+					Dungeon.level.occupyCell(ch);
+				}
+
+			} else {
+
+				//attempt to damage the blocker in addition to waiting
+				Char blocker = Actor.findChar(summoningPos);
+				if (blocker != null && blocker.alignment != alignment){
+					blocker.damage( Random.NormalIntRange(2, 10), new SummoningBlockDamage() );
+					if (blocker == Dungeon.hero && !blocker.isAlive()){
+						Badges.validateDeathFromEnemyMagic();
+						Dungeon.fail(this);
+						GLog.n( Messages.capitalize(Messages.get(Char.class, "kill", name())) );
+					}
+				}
+
+				spend(TICK);
+				return;
+			}
+		}
+
+		summoning = firstSummon = false;
+
+		if (mySkeleton == null || !mySkeleton.isActive()) {
+			mySkeleton = new NecroSkeleton();
+			mySkeleton.pos = summoningPos;
+			GameScene.add(mySkeleton);
+			Dungeon.level.occupyCell(mySkeleton);
+
+			for (Buff b : buffs()){
+				if (b.revivePersists) {
+					Buff.affect(mySkeleton, b.getClass());
+				}
+			}
+		} else {
+			ScrollOfTeleportation.appear(mySkeleton, summoningPos);
+		}
+		((NecromancerSprite)sprite).finishSummoning();
+	}
+
+	public static class SummoningBlockDamage{}
 	
 	private class Hunting extends Mob.Hunting{
 		
 		@Override
 		public boolean act(boolean enemyInFOV, boolean justAlerted) {
 			enemySeen = enemyInFOV;
+
+			if (enemySeen){
+				target = enemy.pos;
+			}
 			
 			if (storedSkeletonID != -1){
 				Actor ch = Actor.findById(storedSkeletonID);
@@ -190,55 +282,7 @@ public class Necromancer extends Mob {
 			}
 			
 			if (summoning){
-				
-				//push anything on summoning spot away, to the furthest valid cell
-				if (Actor.findChar(summoningPos) != null) {
-					int pushPos = pos;
-					for (int c : PathFinder.NEIGHBOURS8) {
-						if (Actor.findChar(summoningPos + c) == null
-								&& Dungeon.level.passable[summoningPos + c]
-								&& (Dungeon.level.openSpace[summoningPos + c] || !hasProp(Actor.findChar(summoningPos), Property.LARGE))
-								&& Dungeon.level.trueDistance(pos, summoningPos + c) > Dungeon.level.trueDistance(pos, pushPos)) {
-							pushPos = summoningPos + c;
-						}
-					}
-					
-					//push enemy, or wait a turn if there is no valid pushing position
-					if (pushPos != pos) {
-						Char ch = Actor.findChar(summoningPos);
-						Actor.addDelayed( new Pushing( ch, ch.pos, pushPos ), -1 );
-						
-						ch.pos = pushPos;
-						Dungeon.level.occupyCell(ch );
-						
-					} else {
-
-						Char blocker = Actor.findChar(summoningPos);
-						if (blocker.alignment != alignment){
-							blocker.damage( Random.NormalIntRange(2, 10), this );
-						}
-
-						spend(TICK);
-						return true;
-					}
-				}
-				
-				summoning = firstSummon = false;
-				
-				mySkeleton = new NecroSkeleton();
-				mySkeleton.pos = summoningPos;
-				GameScene.add( mySkeleton );
-				Dungeon.level.occupyCell( mySkeleton );
-				((NecromancerSprite)sprite).finishSummoning();
-				
-				if (buff(Corruption.class) != null){
-					Buff.affect(mySkeleton, Corruption.class);
-				}
-				for (Buff b : buffs(ChampionEnemy.class)){
-					Buff.affect( mySkeleton, b.getClass());
-				}
-				
-				spend(TICK);
+				summonMinion();
 				return true;
 			}
 			
@@ -249,13 +293,21 @@ public class Necromancer extends Mob {
 				mySkeleton = null;
 			}
 			
-			//if enemy is seen, and enemy is within range, and we haven no skeleton, summon a skeleton!
+			//if enemy is seen, and enemy is within range, and we have no skeleton, summon a skeleton!
 			if (enemySeen && Dungeon.level.distance(pos, enemy.pos) <= 4 && mySkeleton == null){
 				
 				summoningPos = -1;
+
+				//we can summon around blocking terrain, but not through it, except unlocked doors
+				boolean[] passable = BArray.not(Dungeon.level.solid, null);
+				BArray.or(Dungeon.level.passable, passable, passable);
+				PathFinder.buildDistanceMap(pos, passable, Dungeon.level.distance(pos, enemy.pos)+3);
+
 				for (int c : PathFinder.NEIGHBOURS8){
 					if (Actor.findChar(enemy.pos+c) == null
+							&& PathFinder.distance[enemy.pos+c] != Integer.MAX_VALUE
 							&& Dungeon.level.passable[enemy.pos+c]
+							&& (!hasProp(Necromancer.this, Property.LARGE) || Dungeon.level.openSpace[enemy.pos+c])
 							&& fieldOfView[enemy.pos+c]
 							&& Dungeon.level.trueDistance(pos, enemy.pos+c) < Dungeon.level.trueDistance(pos, summoningPos)){
 						summoningPos = enemy.pos+c;
@@ -266,6 +318,10 @@ public class Necromancer extends Mob {
 					
 					summoning = true;
 					sprite.zap( summoningPos );
+
+					if (Dungeon.level.heroFOV[pos] || Dungeon.level.heroFOV[summoningPos]){
+						Dungeon.hero.interrupt();
+					}
 					
 					spend( firstSummon ? TICK : 2*TICK );
 				} else {
@@ -277,12 +333,27 @@ public class Necromancer extends Mob {
 			//otherwise, if enemy is seen, and we have a skeleton...
 			} else if (enemySeen && mySkeleton != null){
 				
-				target = enemy.pos;
 				spend(TICK);
-				
+
+				boolean teleporting = false;
+				//teleport our skeleton to the enemy if..
+				//we can't see it
 				if (!fieldOfView[mySkeleton.pos]){
-					
-					//if the skeleton is not next to the enemy
+					teleporting = true;
+
+				//it has a relatively long path to reach the hero (e.g. it's blocked in a tunnelway)
+				} else if (!mySkeleton.canAttack(enemy)){
+					PathFinder.Path skelePath = Dungeon.findPath(mySkeleton, enemy.pos, Dungeon.level.passable, fieldOfView, true);
+
+					if (skelePath == null ||
+							(skelePath.size() > 2*Dungeon.level.distance(pos, enemy.pos)
+							&& skelePath.size() >= 4)){
+						teleporting = true;
+					}
+				}
+
+				if (teleporting){
+
 					//teleport them to the closest spot next to the enemy that can be seen
 					if (!Dungeon.level.adjacent(mySkeleton.pos, enemy.pos)){
 						int telePos = -1;
@@ -290,21 +361,22 @@ public class Necromancer extends Mob {
 							if (Actor.findChar(enemy.pos+c) == null
 									&& Dungeon.level.passable[enemy.pos+c]
 									&& fieldOfView[enemy.pos+c]
+									&& (Dungeon.level.openSpace[enemy.pos+c] || !Char.hasProp(mySkeleton, Property.LARGE))
 									&& Dungeon.level.trueDistance(pos, enemy.pos+c) < Dungeon.level.trueDistance(pos, telePos)){
 								telePos = enemy.pos+c;
 							}
 						}
 						
 						if (telePos != -1){
-							
-							ScrollOfTeleportation.appear(mySkeleton, telePos);
-							mySkeleton.teleportSpend();
-							
-							if (sprite != null && sprite.visible){
+
+							if (sprite != null && sprite.visible) {
+								summoning = true;
+								summoningPos = telePos;
 								sprite.zap(telePos);
-								return false;
-							} else {
-								onZapComplete();
+								if (Dungeon.level.heroFOV[pos] || Dungeon.level.heroFOV[summoningPos]) {
+									Dungeon.hero.interrupt();
+								}
+								spend(TICK); //2 ticks total, it can't be the first summon
 							}
 						}
 					}
@@ -353,10 +425,6 @@ public class Necromancer extends Mob {
 			return 0;
 		}
 
-		private void teleportSpend(){
-			spend(TICK);
-		}
-		
 		public static class NecroSkeletonSprite extends SkeletonSprite{
 			
 			public NecroSkeletonSprite(){

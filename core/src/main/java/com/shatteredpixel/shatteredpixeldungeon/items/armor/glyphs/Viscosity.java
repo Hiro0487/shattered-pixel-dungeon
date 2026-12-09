@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,14 +23,12 @@ package com.shatteredpixel.shatteredpixeldungeon.items.armor.glyphs;
 
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor.Glyph;
-import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.MissileWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
@@ -46,38 +44,10 @@ public class Viscosity extends Glyph {
 	@Override
 	public int proc( Armor armor, Char attacker, Char defender, int damage ) {
 
-		//FIXME this glyph should really just proc after DR is accounted for.
-		//should build in functionality for that, but this works for now
-		int realDamage = damage - defender.drRoll();
+		//we use a tracker so that this glyph can apply after armor
+		Buff.affect(defender, ViscosityTracker.class).level = armor.buffedLvl();
 
-		//account for icon stomach (just skip the glyph)
-		if (defender.buff(Talent.WarriorFoodImmunity.class) != null){
-			return damage;
-		}
-
-		//account for huntress armor piercing
-		if (attacker instanceof Hero
-				&& ((Hero) attacker).belongings.weapon instanceof MissileWeapon
-				&& ((Hero) attacker).subClass == HeroSubClass.SNIPER
-				&& !Dungeon.level.adjacent(attacker.pos, defender.pos)){
-			realDamage = damage;
-		}
-
-		if (realDamage <= 0) {
-			return 0;
-		}
-
-		int level = Math.max( 0, armor.buffedLvl() );
-		
-		float percent = (level+1)/(float)(level+6);
-		int amount = (int)Math.ceil(realDamage * percent);
-
-		DeferedDamage deferred = Buff.affect( defender, DeferedDamage.class );
-		deferred.prolong( amount );
-		
-		defender.sprite.showStatus( CharSprite.WARNING, Messages.get(this, "deferred", amount) );
-		
-		return damage - amount;
+		return damage;
 		
 	}
 
@@ -85,8 +55,55 @@ public class Viscosity extends Glyph {
 	public Glowing glowing() {
 		return PURPLE;
 	}
+
+	public static class ViscosityTracker extends Buff {
+
+		{
+			actPriority = Actor.VFX_PRIO;
+		}
+
+		private int level = 0;
+
+		public int deferDamage(int dmg){
+			//account for icon stomach (just skip the glyph)
+			if (target.buff(Talent.WarriorFoodImmunity.class) != null){
+				return dmg;
+			}
+
+			int level = Math.max( 0, this.level );
+
+			// lvl 0 - 25%
+			// lvl 1 - 40%
+			// lvl 2 - 50%
+			float percent = (level+1)/(float)(level+4);
+			percent *= genericProcChanceMultiplier(target);
+
+			int amount;
+			if (percent > 1f){
+				dmg = Math.round(dmg / percent);
+				amount = dmg;
+			} else {
+				amount = (int)Math.ceil(dmg * percent);
+			}
+
+			if (amount > 0){
+				DeferedDamage deferred = Buff.affect( target, DeferedDamage.class );
+				deferred.extend( amount );
+
+				target.sprite.showStatus( CharSprite.WARNING, Messages.get(Viscosity.class, "deferred", amount) );
+			}
+
+			return dmg - amount;
+		}
+
+		@Override
+		public boolean act() {
+			detach();
+			return true;
+		}
+	};
 	
-	public static class DeferedDamage extends Buff {
+	public static class DeferedDamage extends Buff implements Buff.DOTbuff {
 		
 		{
 			type = buffType.NEGATIVE;
@@ -109,28 +126,23 @@ public class Viscosity extends Glyph {
 			damage = bundle.getInt( DAMAGE );
 		}
 		
-		@Override
-		public boolean attachTo( Char target ) {
-			if (super.attachTo( target )) {
-				postpone( TICK );
-				return true;
-			} else {
-				return false;
+		public void extend( float damage ) {
+			if (this.damage == 0){
+				//wait 1 turn before damaging if this is freshly applied
+				postpone(TICK);
 			}
-		}
-		
-		public void prolong( int damage ) {
 			this.damage += damage;
+			if (target != null) target.needsIncomingDOTUpdate = true;
 		}
 		
 		@Override
 		public int icon() {
 			return BuffIndicator.DEFERRED;
 		}
-		
+
 		@Override
-		public String toString() {
-			return Messages.get(this, "name");
+		public String iconTextDisplay() {
+			return Integer.toString(damage);
 		}
 		
 		@Override
@@ -141,9 +153,9 @@ public class Viscosity extends Glyph {
 				target.damage( damageThisTick, this );
 				if (target == Dungeon.hero && !target.isAlive()) {
 
-					Badges.validateDeathFromGlyph();
+					Badges.validateDeathFromFriendlyMagic();
 
-					Dungeon.fail( getClass() );
+					Dungeon.fail( this );
 					GLog.n( Messages.get(this, "ondeath") );
 				}
 				spend( TICK );
@@ -158,13 +170,25 @@ public class Viscosity extends Glyph {
 				detach();
 				
 			}
-			
+
+			target.needsIncomingDOTUpdate = true;
 			return true;
+		}
+
+		@Override
+		public void detach() {
+			target.needsIncomingDOTUpdate = true;
+			super.detach();
 		}
 
 		@Override
 		public String desc() {
 			return Messages.get(this, "desc", damage);
+		}
+
+		@Override
+		public int totalIncomingDMG() {
+			return damage;
 		}
 	}
 }

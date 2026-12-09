@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,7 +29,6 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
-import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.EntranceRoom;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
 import com.watabou.noosa.Tilemap;
 import com.watabou.utils.Point;
@@ -46,10 +45,12 @@ public class DemonSpawnerRoom extends SpecialRoom {
 		int cy = c.y;
 
 		Door door = entrance();
-		door.set(Door.Type.UNLOCKED);
+		door.set(Door.Type.UNLOCKED); //cannot be hidden randomly under any circumstance
 
 		DemonSpawner spawner = new DemonSpawner();
 		spawner.pos = cx + cy * level.width();
+		Statistics.spawnersAlive++;
+		spawner.spawnRecorded = true;
 		level.mobs.add( spawner );
 
 		CustomFloor vis = new CustomFloor();
@@ -61,8 +62,8 @@ public class DemonSpawnerRoom extends SpecialRoom {
 	@Override
 	public boolean connect(Room room) {
 		//cannot connect to entrance, otherwise works normally
-		if (room instanceof EntranceRoom) return false;
-		else                              return super.connect(room);
+		if (room.isExit())  return false;
+		else                return super.connect(room);
 	}
 
 	@Override

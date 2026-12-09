@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,13 +35,19 @@ import com.watabou.glwrap.Quad;
 
 import java.nio.Buffer;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
 
 public class RenderedText extends Image {
 	
 	private BitmapFont font = null;
+	private BitmapFont overlayFont = null;
 	private int size;
 	private String text;
+
+	//Render in two passes (border, then fill) if characters in this text block are expected
+	// to overlap into each other, e.g. for combining Arabic characters/
+	private boolean renderOverlapping = false;
 	
 	public RenderedText( ) {
 		text = null;
@@ -56,6 +62,14 @@ public class RenderedText extends Image {
 		this.text = text;
 		this.size = size;
 		
+		measure();
+	}
+
+	public RenderedText(String text, int size, boolean renderOverlapping){
+		this.text = text;
+		this.size = size;
+		this.renderOverlapping = renderOverlapping;
+
 		measure();
 	}
 	
@@ -73,6 +87,13 @@ public class RenderedText extends Image {
 		this.size = size;
 		measure();
 	}
+
+	public void renderOverlapping( boolean value ){
+		renderOverlapping = value;
+		measure();
+	}
+
+	private static final ArrayList<Character> alreadyReported = new ArrayList<>();
 	
 	private synchronized void measure(){
 		
@@ -89,7 +110,11 @@ public class RenderedText extends Image {
 			visible = true;
 		}
 		
-		font = Game.platform.getFont(size, text);
+		font = Game.platform.getFont(size, text, true, true);
+
+		if (renderOverlapping) {
+			overlayFont = Game.platform.getFont(size, text, true, false);
+		}
 		
 		if (font != null){
 			GlyphLayout glyphs = new GlyphLayout( font, text);
@@ -97,7 +122,15 @@ public class RenderedText extends Image {
 			for (char c : text.toCharArray()) {
 				BitmapFont.Glyph g = font.getData().getGlyph(c);
 				if (g == null || (g.id != c)){
-					Game.reportException(new Throwable("font file " + font.toString() + " could not render " + c));
+					String toException = text;
+					if (toException.length() > 30){
+						toException = toException.substring(0, 30) + "...";
+					}
+					//reduces logspam
+					if (!alreadyReported.contains(c)) {
+						Game.reportException(new Throwable("font file " + font.toString() + " could not render " + c + " from string: " + toException));
+						alreadyReported.add(c);
+					}
 				}
 			}
 			
@@ -134,7 +167,20 @@ public class RenderedText extends Image {
 		if (font != null) {
 			updateMatrix();
 			TextRenderBatch.textBeingRendered = this;
-			font.draw(textRenderer, text, 0, 0);
+			if (overlayFont != null){
+				float rt = rm;
+				float gt = gm;
+				float bt = bm;
+				//want to draw the bottom layer as all-black
+				rm = gm = bm = 0;
+				font.draw(textRenderer, text, 0, 0);
+				rm = rt;
+				gm = gt;
+				bm = bt;
+				overlayFont.draw(textRenderer, text, 0, 0);
+			} else {
+				font.draw(textRenderer, text, 0, 0);
+			}
 		}
 	}
 

@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,10 +24,13 @@ package com.shatteredpixel.shatteredpixeldungeon.actors.blobs;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
+import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Rect;
 import com.watabou.utils.Reflection;
+
+import java.util.ArrayList;
 
 public class Blob extends Actor {
 
@@ -102,6 +105,8 @@ public class Blob extends Actor {
 
 		}
 	}
+
+	protected ArrayList<Integer> cellsToFlagUpdate = new ArrayList<>();
 	
 	@Override
 	public boolean act() {
@@ -119,6 +124,11 @@ public class Blob extends Actor {
 			int[] tmp = off;
 			off = cur;
 			cur = tmp;
+
+			for (int i : cellsToFlagUpdate){
+				Dungeon.level.updateCellFlags(i);
+			}
+			cellsToFlagUpdate.clear();
 			
 		} else {
 			if (!area.isEmpty()) {
@@ -218,6 +228,20 @@ public class Blob extends Actor {
 		cur = new int[Dungeon.level.length()];
 		off = new int[Dungeon.level.length()];
 	}
+
+	public void onBuildFlagMaps( Level l ){
+		//do nothing by default, only some blobs affect flags
+	}
+
+	public void onUpdateCellFlags( Level l, int cell){
+		//applies terrain flags to just one cell (e.g. right after terrain changes)
+	}
+
+	//some blobs have an associated landmark entry, which is added when the hero sees them
+	//blobs may also remove this landmark in some cases, such as when they expire or are consumed
+	public Notes.Landmark landmark(){
+		return null;
+	}
 	
 	public String tileDesc() {
 		return null;
@@ -235,7 +259,7 @@ public class Blob extends Actor {
 		if (gas == null) {
 			gas = Reflection.newInstance(type);
 			//this ensures that gasses do not get an 'extra turn' if they are added by a mob or buff
-			if (Actor.curActorPriority() < gas.actPriority) {
+			if (gas != null && Actor.curActorPriority() < gas.actPriority()) {
 				gas.spend(1f);
 			}
 		}

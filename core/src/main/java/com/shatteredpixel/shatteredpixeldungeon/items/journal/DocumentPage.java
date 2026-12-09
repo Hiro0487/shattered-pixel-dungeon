@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -50,17 +50,31 @@ public abstract class DocumentPage extends Item {
 	}
 	
 	@Override
-	public final boolean doPickUp(Hero hero) {
-		GameScene.pickUpJournal(this, hero.pos);
-		GameScene.flashJournal();
-		if (document() == Document.ALCHEMY_GUIDE){
+	public final boolean doPickUp(Hero hero, int pos) {
+		GameScene.pickUpJournal(this, pos);
+		GameScene.flashForDocument(document(), page());
+		if (document() == Document.ADVENTURERS_GUIDE){
 			WndJournal.last_index = 1;
-		} else {
-			WndJournal.last_index = 0;
+		} else if (document() == Document.ALCHEMY_GUIDE) {
+			WndJournal.last_index = 2;
+			WndJournal.AlchemyTab.currentPageIdx = document().pageIdx(page());
+		} else if (document().isLoreDoc()){
+			WndJournal.last_index = 3;
+			WndJournal.CatalogTab.currentItemIdx = 3;
 		}
-		document().addPage(page);
+		document().findPage(page);
 		Sample.INSTANCE.play( Assets.Sounds.ITEM );
-		hero.spendAndNext( TIME_TO_PICK_UP );
+		hero.spendAndNext( pickupDelay() );
+		return true;
+	}
+
+	@Override
+	public boolean isUpgradable() {
+		return false;
+	}
+
+	@Override
+	public boolean isIdentified() {
 		return true;
 	}
 	

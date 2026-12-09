@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -30,6 +30,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.Ratmogrify
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.ClassArmor;
+import com.shatteredpixel.shatteredpixeldungeon.journal.Catalog;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
@@ -46,7 +47,9 @@ public class KingsCrown extends Item {
 	
 	{
 		image = ItemSpriteSheet.CROWN;
-		
+
+		defaultAction = AC_WEAR;
+
 		unique = true;
 	}
 	
@@ -65,8 +68,8 @@ public class KingsCrown extends Item {
 		if (action.equals(AC_WEAR)) {
 
 			curUser = hero;
-			if (hero.belongings.armor != null){
-				GameScene.show( new WndChooseAbility(this, hero.belongings.armor, hero));
+			if (hero.belongings.armor() != null){
+				GameScene.show( new WndChooseAbility(this, hero.belongings.armor(), hero));
 			} else {
 				GLog.w( Messages.get(this, "naked"));
 			}
@@ -87,6 +90,7 @@ public class KingsCrown extends Item {
 	public void upgradeArmor(Hero hero, Armor armor, ArmorAbility ability) {
 
 		detach(hero.belongings.backpack);
+		Catalog.countUse( getClass() );
 
 		hero.sprite.emitter().burst( Speck.factory( Speck.CROWN), 12 );
 		hero.spend(Actor.TICK);

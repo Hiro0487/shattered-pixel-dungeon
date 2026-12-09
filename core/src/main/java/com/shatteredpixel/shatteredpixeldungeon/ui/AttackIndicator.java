@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,11 +25,14 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDAction;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndKeyBindings;
 import com.watabou.input.GameAction;
 import com.watabou.noosa.Game;
 import com.watabou.utils.Random;
+import com.watabou.utils.Reflection;
 
 import java.util.ArrayList;
 
@@ -55,7 +58,7 @@ public class AttackIndicator extends Tag {
 			instance = this;
 			lastTarget = null;
 
-			setSize(24, 24);
+			setSize(SIZE, SIZE);
 			visible(false);
 			enable(false);
 		}
@@ -74,33 +77,29 @@ public class AttackIndicator extends Tag {
 	@Override
 	protected synchronized void layout() {
 		super.layout();
-		
+
 		if (sprite != null) {
-			sprite.x = x + (width - sprite.width()) / 2 + 1;
-			sprite.y = y + (height - sprite.height()) / 2;
+			if (!flipped)   sprite.x = x + (SIZE - sprite.width()) / 2f + 1;
+			else            sprite.x = x + width - (SIZE + sprite.width()) / 2f - 1;
+			sprite.y = y + (height - sprite.height()) / 2f;
 			PixelScene.align(sprite);
 		}
 	}
-
-	private boolean needsImageUpdate = false;
 	
 	@Override
 	public synchronized void update() {
 		super.update();
 
-		if (needsImageUpdate){
-			updateImage();
-			needsImageUpdate = false;
-		}
-
 		if (!bg.visible){
+			if (sprite != null) sprite.visible = false;
 			enable(false);
 			if (delay > 0f) delay -= Game.elapsed;
 			if (delay <= 0f) active = false;
 		} else {
 			delay = 0.75f;
 			active = true;
-		
+			if (bg.width > 0 && sprite != null)sprite.visible = true;
+
 			if (Dungeon.hero.isAlive()) {
 
 				enable(Dungeon.hero.ready);
@@ -123,18 +122,18 @@ public class AttackIndicator extends Tag {
 			}
 		}
 		
-		if (!candidates.contains( lastTarget )) {
+		if (lastTarget == null || !candidates.contains( lastTarget )) {
 			if (candidates.isEmpty()) {
 				lastTarget = null;
 			} else {
 				active = true;
 				lastTarget = Random.element( candidates );
-				needsImageUpdate = true;
+				updateImage();
 				flash();
 			}
 		} else {
+			active = true;
 			if (!bg.visible) {
-				active = true;
 				flash();
 			}
 		}
@@ -149,16 +148,19 @@ public class AttackIndicator extends Tag {
 			sprite.killAndErase();
 			sprite = null;
 		}
+		
+		sprite = Reflection.newInstance(lastTarget.spriteClass);
+		active = true;
+		sprite.linkVisuals(lastTarget);
+		sprite.idle();
+		sprite.paused = true;
+		sprite.visible = bg.visible;
 
-		if (lastTarget != null) {
-			sprite = lastTarget.sprite();
-			active = true;
-			sprite.linkVisuals(lastTarget);
-			sprite.idle();
-			sprite.paused = true;
-			sprite.visible = bg.visible;
-			add(sprite);
+		if (sprite.width() > 20 || sprite.height() > 20){
+			sprite.scale.set(sprite.scale.x * PixelScene.align(20f/Math.max(sprite.width(), sprite.height())));
 		}
+
+		add( sprite );
 
 		layout();
 	}
@@ -173,26 +175,40 @@ public class AttackIndicator extends Tag {
 	
 	private synchronized void visible( boolean value ) {
 		bg.visible = value;
-		if (sprite != null) {
-			sprite.visible = value;
-		}
+	}
+
+	@Override
+	protected void onPointerDown() {
+		if (enabled && Dungeon.hero.ready) brightnessWithColor(1.5f);
+	}
+
+	@Override
+	protected void onPointerUp() {
+		if (enabled && Dungeon.hero.ready) brightnessWithColor(1f);
 	}
 	
 	@Override
 	protected void onClick() {
-		if (enabled) {
+		super.onClick();
+		if (enabled && Dungeon.hero.ready) {
 			if (Dungeon.hero.handle( lastTarget.pos )) {
 				Dungeon.hero.next();
 			}
 		}
 	}
-	
-	public static void target( Char target ) {
+
+	@Override
+	protected String hoverText() {
+		return Messages.titleCase(Messages.get(WndKeyBindings.class, "tag_attack"));
+	}
+
+	public static void target(Char target ) {
+		if (target == null) return;
 		synchronized (instance) {
 			instance.lastTarget = (Mob) target;
-			instance.needsImageUpdate = true;
+			instance.updateImage();
 
-			TargetHealthIndicator.instance.target(target);
+			QuickSlotButton.target(target);
 		}
 	}
 	

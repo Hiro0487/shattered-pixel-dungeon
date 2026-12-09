@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2020 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,7 +29,6 @@ import com.shatteredpixel.shatteredpixeldungeon.windows.WndBadge;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.audio.Sample;
-import com.watabou.noosa.ui.Button;
 import com.watabou.noosa.ui.Component;
 import com.watabou.utils.Random;
 
@@ -45,7 +44,7 @@ public class BadgesGrid extends Component {
 
 		for (Badges.Badge badge : Badges.filterReplacedBadges( global )) {
 
-			if (badge.image == -1) {
+			if (badge.type == Badges.BadgeType.HIDDEN) {
 				continue;
 			}
 
@@ -58,11 +57,11 @@ public class BadgesGrid extends Component {
 
 			ArrayList<Badges.Badge> lockedBadges = new ArrayList<>();
 			for (Badges.Badge badge : Badges.Badge.values()) {
-				if (badge.image != -1 && !Badges.isUnlocked(badge)) {
+				if (badge.type != Badges.BadgeType.HIDDEN && !Badges.isUnlocked(badge)) {
 					lockedBadges.add(badge);
 				}
 			}
-			Badges.filterHigherIncrementalBadges(lockedBadges);
+			Badges.filterBadgesWithoutPrerequisites(lockedBadges);
 
 			for (Badges.Badge badge : lockedBadges) {
 				BadgeButton button = new BadgeButton( badge, false );
@@ -78,19 +77,9 @@ public class BadgesGrid extends Component {
 	protected void layout() {
 		super.layout();
 
-		//2-5 columns in portrait, 5-8 in landscape
-		int nCols;
-		if (width() > height()){
-			if (badgeButtons.size() > 35)       nCols = 8;
-			else if (badgeButtons.size() > 24)  nCols = 7;
-			else if (badgeButtons.size() > 15)  nCols = 6;
-			else                                nCols = 5;
-		} else {
-			if (badgeButtons.size() > 32)       nCols = 5;
-			else if (badgeButtons.size() > 21)  nCols = 4;
-			else if (badgeButtons.size() > 10)  nCols = 3;
-			else                                nCols = 2;
-		}
+		//determines roughly how much space each badge will get ideally, determines columns based on that
+		float badgeArea = (float) Math.sqrt(width * height / badgeButtons.size());
+		int nCols = Math.round(width / badgeArea);
 
 		int nRows = (int) Math.ceil(badgeButtons.size()/(float)nCols);
 
@@ -148,9 +137,24 @@ public class BadgesGrid extends Component {
 		}
 
 		@Override
-		protected void onClick() {
+		protected void onPointerDown() {
+			icon.brightness( unlocked ? 1.5f : 0.6f );
 			Sample.INSTANCE.play( Assets.Sounds.CLICK, 0.7f, 0.7f, 1.2f );
-			Game.scene().add( new WndBadge( badge, unlocked ) );
+		}
+
+		@Override
+		protected void onPointerUp() {
+			icon.brightness( unlocked ? 1f : 0.4f);
+		}
+
+		@Override
+		protected void onClick() {
+			Game.scene().addToFront( new WndBadge( badge, unlocked ) );
+		}
+
+		@Override
+		protected String hoverText() {
+			return badge.title();
 		}
 	}
 

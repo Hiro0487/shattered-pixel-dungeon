@@ -3,7 +3,7 @@
  * Copyright (C) 2012-2015 Oleg Dolya
  *
  * Shattered Pixel Dungeon
- * Copyright (C) 2014-2021 Evan Debenham
+ * Copyright (C) 2014-2026 Evan Debenham
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.effects;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.TextureFilm;
@@ -48,6 +49,7 @@ public class Speck extends Image {
 	public static final int BUBBLE      = 12;
 	public static final int STEAM       = 13;
 	public static final int COIN        = 14;
+	public static final int DOWN        = 15;
 	
 	public static final int DISCOVER    = 101;
 	public static final int EVOKE       = 102;
@@ -68,6 +70,8 @@ public class Speck extends Image {
 	public static final int STORM       = 117;
 	public static final int INFERNO     = 118;
 	public static final int BLIZZARD    = 119;
+	public static final int YELLOW_LIGHT= 120;
+	public static final int BLUE_LIGHT  = 121;
 	
 	private static final int SIZE = 7;
 	
@@ -113,6 +117,8 @@ public class Speck extends Image {
 		switch (type) {
 		case DISCOVER:
 		case RED_LIGHT:
+		case YELLOW_LIGHT:
+		case BLUE_LIGHT:
 			frame( film.get( LIGHT ) );
 			break;
 		case EVOKE:
@@ -202,7 +208,26 @@ public class Speck extends Image {
 
 		case RED_LIGHT:
 			tint(0xFFCC0000);
+			angle = Random.Float( 360 );
+			angularSpeed = 90;
+			lifespan = 1f;
+			break;
+
 		case LIGHT:
+			angle = Random.Float( 360 );
+			angularSpeed = 90;
+			lifespan = 1f;
+			break;
+
+		case YELLOW_LIGHT:
+			tint(0xFFDDDD00);
+			angle = Random.Float( 360 );
+			angularSpeed = 90;
+			lifespan = 1f;
+			break;
+
+		case BLUE_LIGHT:
+			tint(0xFF00CCFF);
 			angle = Random.Float( 360 );
 			angularSpeed = 90;
 			lifespan = 1f;
@@ -221,6 +246,10 @@ public class Speck extends Image {
 			
 		case UP:
 			speed.set( 0, -20 );
+			lifespan = 1f;
+			break;
+		case DOWN:
+			speed.set( 0, 20 );
 			lifespan = 1f;
 			break;
 			
@@ -275,14 +304,14 @@ public class Speck extends Image {
 			break;
 			
 		case HEART:
-			speed.set( Random.Int( -10, +10 ), -40 );
+			speed.set( Random.IntRange( -10, +10 ), -40 );
 			angularSpeed = Random.Float( -45, +45 );
 			lifespan = 1f;
 			break;
 			
 		case BUBBLE:
 			speed.set( 0, -15 );
-			scale.set( Random.Float( 0.8f, 1 ) );
+			scale.set( PixelScene.align(Random.Float( 0.8f, 1 )) );
 			lifespan = Random.Float( 0.8f, 1.5f );
 			break;
 			
@@ -414,6 +443,8 @@ public class Speck extends Image {
 				break;
 
 			case RED_LIGHT:
+			case YELLOW_LIGHT:
+			case BLUE_LIGHT:
 			case LIGHT:
 				am = scale.set( p < 0.2f ? p * 5f : (1 - p) * 1.25f ).x;
 				break;
@@ -428,6 +459,7 @@ public class Speck extends Image {
 				break;
 				
 			case UP:
+			case DOWN:
 				scale.set( (float)(Math.sqrt( p < 0.5f ? p : 1 - p ) * 2) );
 				break;
 				
